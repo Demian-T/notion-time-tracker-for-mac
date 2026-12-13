@@ -23,9 +23,9 @@ pub fn install(app: &App) -> tauri::Result<()> {
     app.set_menu(Menu::with_items(app, &[&submenu])?)?;
 
     let idle = Image::from_bytes(include_bytes!("../icons/tray-idle.png"))?;
-    let tray = TrayIconBuilder::with_id("status")
+    TrayIconBuilder::with_id("status")
         .tooltip("Notion Time Tracker")
-        .icon(idle)
+        .icon_templated(idle)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -36,10 +36,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
             {
                 on_tray_click(tray.app_handle(), &rect);
             }
-        });
-    #[cfg(target_os = "macos")]
-    let tray = tray.icon_as_template(true);
-    tray.build(app)?;
+        })
+        .build(app)?;
 
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_visible_on_all_workspaces(true);
@@ -100,9 +98,7 @@ pub fn update_tray(app: &AppHandle) {
             include_bytes!("../icons/tray-idle.png")
         };
         if let Ok(icon) = Image::from_bytes(bytes) {
-            let _ = tray.set_icon(Some(icon));
-            #[cfg(target_os = "macos")]
-            let _ = tray.set_icon_as_template(true);
+            let _ = tray.set_icon_templated(Some(icon));
         }
     }
     #[cfg(target_os = "macos")]

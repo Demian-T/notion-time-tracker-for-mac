@@ -288,9 +288,10 @@ impl Session {
         let mut alert = false;
         let name = open.project_name.clone();
         if let Some(open) = self.open.as_mut() {
-            if now_ms.saturating_sub(open.beat_ms) >= BEAT_MS {
-                open.beat_ms = now_ms;
-            }
+            // Advance on every poll so sleep/lock close keeps time confirmed alive
+            // (at most one loop tick of loss), instead of dropping a ≥5 s run that
+            // never reached the old 15 s beat step.
+            open.beat_ms = now_ms;
             if !open.alerted && now_ms.saturating_sub(open.start_ms) > LONG_RUN_MS {
                 open.alerted = true;
                 alert = true;
@@ -676,12 +677,18 @@ mod tests {
     fn beat_updates_and_the_three_hour_alert_fires_once() {
         let mut session = ready();
         session.start(&[person()], 0, "entry".into()).unwrap();
-        let early = session.beat(BEAT_MS - 1);
+        let early = session.beat(2_000);
         assert!(!early.alert);
-        assert_eq!(session.open.as_ref().unwrap().beat_ms, 0);
-        let moved = session.beat(BEAT_MS);
-        assert_eq!(session.open.as_ref().unwrap().beat_ms, BEAT_MS);
+        assert_eq!(session.open.as_ref().unwrap().beat_ms, 2_000);
+        let moved = session.beat(12_000);
+        assert_eq!(session.open.as_ref().unwrap().beat_ms, 12_000);
         assert!(!moved.alert);
+        let note = session.close_at_beat(CloseReason::Lock).unwrap();
+        assert_eq!(note.result, StopResult::Queued { at_ms: 12_000 });
+        assert_eq!(session.queue[0].end_ms, 12_000);
+
+        let mut session = ready();
+        session.start(&[person()], 0, "entry".into()).unwrap();
         session.open.as_mut().unwrap().beat_ms = LONG_RUN_MS;
         let first = session.beat(LONG_RUN_MS + 1);
         assert!(first.alert);

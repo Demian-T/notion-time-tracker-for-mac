@@ -274,11 +274,19 @@ pub fn close_for(app: &AppHandle, reason: CloseReason) {
     {
         let mut inner = lock(&state.inner);
         if let Some(note) = inner.doc.session.close_at_beat(reason) {
-            inner.flash = Some(
-                note.reason
-                    .message(&clock_hm(note.at_ms, local_offset_seconds())),
-            );
-            queued = matches!(note.result, tracker_core::StopResult::Queued { .. });
+            match &note.result {
+                tracker_core::StopResult::Queued { .. } => {
+                    inner.flash = Some(
+                        note.reason
+                            .message(&clock_hm(note.at_ms, local_offset_seconds())),
+                    );
+                    queued = true;
+                }
+                tracker_core::StopResult::Ignored { .. } => {
+                    inner.flash = Some("Tâche de moins de 5 secondes ignorée.".into());
+                }
+                tracker_core::StopResult::Idle => {}
+            }
             let _ = state.store.save(&inner.doc);
         }
     }
@@ -297,12 +305,18 @@ pub fn beat(app: &AppHandle) {
     {
         let mut inner = lock(&state.inner);
         let beat = inner.doc.session.beat(now);
-        if beat.closed.is_some() {
-            if let Some(note) = &beat.closed {
-                inner.flash = Some(
-                    note.reason
-                        .message(&clock_hm(note.at_ms, local_offset_seconds())),
-                );
+        if let Some(note) = beat.closed {
+            match &note.result {
+                tracker_core::StopResult::Queued { .. } => {
+                    inner.flash = Some(
+                        note.reason
+                            .message(&clock_hm(note.at_ms, local_offset_seconds())),
+                    );
+                }
+                tracker_core::StopResult::Ignored { .. } => {
+                    inner.flash = Some("Tâche de moins de 5 secondes ignorée.".into());
+                }
+                tracker_core::StopResult::Idle => {}
             }
             closed = true;
             let _ = state.store.save(&inner.doc);
@@ -502,9 +516,6 @@ pub fn check_settings(
             }
         }
     } else if token_shape_ok(typed) {
-        if save {
-            state.secrets.set(typed)?;
-        }
         typed.to_string()
     } else {
         return Ok(message_response(app, "Jeton non reconnu.", "cfg-token"));
@@ -516,6 +527,9 @@ pub fn check_settings(
         }
     };
     if save && report.ok {
+        if !typed.is_empty() {
+            state.secrets.set(typed)?;
+        }
         apply_report(&state, &draft, &report);
     }
     let response = CheckResponse {

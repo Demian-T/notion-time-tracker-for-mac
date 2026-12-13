@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/tracker-core"]
+
+[workspace.package]
+version = "1.0.0"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

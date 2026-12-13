@@ -565,6 +565,14 @@ pub fn utc_stamp(ms: i64) -> String {
     dt.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
+pub fn token_shape_ok(token: &str) -> bool {
+    let token = token.trim();
+    (20..=200).contains(&token.len())
+        && token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -734,6 +742,13 @@ mod tests {
         assert_eq!(calendar_date(0, 3600), "1970-01-01");
         assert_eq!(utc_stamp(1_000), "1970-01-01T00:00:01Z");
         assert_eq!(tray_clock(3_600_000 + 5 * 60_000), "1:05");
+        assert!(token_shape_ok(&"a".repeat(20)));
+        assert!(!token_shape_ok("short"));
+        assert!(!token_shape_ok(&format!(
+            "{} {}",
+            "b".repeat(10),
+            "b".repeat(10)
+        )));
         assert_eq!(clock_hm(0, 3600), "01:00");
     }
 

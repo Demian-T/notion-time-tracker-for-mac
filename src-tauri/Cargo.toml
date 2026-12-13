@@ -1,0 +1,27 @@
+[package]
+name = "notion-time-tracker"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Menu-bar time tracker for an internal Notion integration"
+
+[lib]
+name = "notion_time_tracker_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tracker-core = { path = "../crates/tracker-core" }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }

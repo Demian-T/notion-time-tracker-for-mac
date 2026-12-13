@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The menu-bar window may call the app commands and listen for state. It has no remote network permission.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-state",
+    "allow-clear-token",
+    "allow-check-settings",
+    "allow-save-settings",
+    "allow-refresh-projects",
+    "allow-choose-who",
+    "allow-choose-project",
+    "allow-toggle-timer",
+    "allow-flush-queue",
+    "allow-request-notifications",
+    "allow-dismiss",
+    "allow-fit-panel",
+    "allow-open-notion"
+  ]
+}

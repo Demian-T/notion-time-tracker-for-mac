@@ -4,7 +4,7 @@ mod power;
 mod secrets;
 
 use app::{AppState, CheckResponse, SettingsInput, View};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

@@ -16,17 +16,12 @@ pub struct Person {
     pub id: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StatusKind {
+    #[default]
     Status,
     Select,
-}
-
-impl Default for StatusKind {
-    fn default() -> Self {
-        Self::Status
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,7 +201,12 @@ impl Session {
         self.projects_at = at_ms;
     }
 
-    pub fn start(&mut self, people: &[Person], now_ms: i64, entry_id: String) -> Result<(), StartError> {
+    pub fn start(
+        &mut self,
+        people: &[Person],
+        now_ms: i64,
+        entry_id: String,
+    ) -> Result<(), StartError> {
         if self.open.is_some() {
             return Err(StartError::AlreadyRunning);
         }
@@ -257,7 +257,11 @@ impl Session {
     pub fn close_at_beat(&mut self, reason: CloseReason) -> Option<CloseNote> {
         let at = self.open.as_ref()?.beat_ms;
         let result = self.stop(at);
-        Some(CloseNote { at_ms: at, reason, result })
+        Some(CloseNote {
+            at_ms: at,
+            reason,
+            result,
+        })
     }
 
     pub fn reconcile_gap(&mut self, now_ms: i64) -> Option<CloseNote> {
@@ -442,7 +446,11 @@ pub fn validate_inputs(draft: &Draft) -> Vec<InputFault> {
             });
         }
         if dashed_uuid(&person.id).is_none() {
-            let who = if name.is_empty() { "une personne" } else { name };
+            let who = if name.is_empty() {
+                "une personne"
+            } else {
+                name
+            };
             faults.push(InputFault {
                 field: "people".into(),
                 message: format!("Identifiant Notion invalide pour {who}."),
@@ -544,7 +552,12 @@ pub fn clock_hm(ms: i64, offset_seconds: i32) -> String {
 
 pub fn calendar_date(ms: i64, offset_seconds: i32) -> String {
     let shifted = shift(ms, offset_seconds);
-    format!("{:04}-{:02}-{:02}", shifted.year(), shifted.month(), shifted.day())
+    format!(
+        "{:04}-{:02}-{:02}",
+        shifted.year(),
+        shifted.month(),
+        shifted.day()
+    )
 }
 
 pub fn utc_stamp(ms: i64) -> String {
@@ -642,12 +655,20 @@ mod tests {
     fn short_task_is_dropped_and_five_seconds_is_kept() {
         let mut session = ready();
         session.start(&[person()], 1_000, "entry-1".into()).unwrap();
-        assert_eq!(session.stop(1_000 + 4_999), StopResult::Ignored { at_ms: 5_999 });
+        assert_eq!(
+            session.stop(1_000 + 4_999),
+            StopResult::Ignored { at_ms: 5_999 }
+        );
         assert!(session.queue.is_empty());
         assert!(session.open.is_none());
 
-        session.start(&[person()], 10_000, "entry-2".into()).unwrap();
-        assert_eq!(session.stop(10_000 + 5_000), StopResult::Queued { at_ms: 15_000 });
+        session
+            .start(&[person()], 10_000, "entry-2".into())
+            .unwrap();
+        assert_eq!(
+            session.stop(10_000 + 5_000),
+            StopResult::Queued { at_ms: 15_000 }
+        );
         assert_eq!(session.queue.len(), 1);
         assert_eq!(session.queue[0].entry_id, "entry-2");
         assert_eq!(session.queue[0].end_ms - session.queue[0].start_ms, 5_000);
@@ -657,13 +678,14 @@ mod tests {
     fn gap_closes_at_the_last_beat_and_a_second_close_is_idle() {
         let mut session = ready();
         session.start(&[person()], 0, "entry".into()).unwrap();
-        session.open.as_mut().unwrap().beat_ms = 1_000;
-        assert!(session.reconcile_gap(1_000 + GAP_MS).is_none());
+        // Last beat must be past MIN_TASK_MS so a gap close is queued, not ignored.
+        session.open.as_mut().unwrap().beat_ms = 10_000;
+        assert!(session.reconcile_gap(10_000 + GAP_MS).is_none());
         assert!(session.open.is_some());
-        let note = session.reconcile_gap(1_000 + GAP_MS + 1).unwrap();
-        assert_eq!(note.at_ms, 1_000);
+        let note = session.reconcile_gap(10_000 + GAP_MS + 1).unwrap();
+        assert_eq!(note.at_ms, 10_000);
         assert_eq!(note.reason, CloseReason::Gap);
-        assert_eq!(note.result, StopResult::Queued { at_ms: 1_000 });
+        assert_eq!(note.result, StopResult::Queued { at_ms: 10_000 });
         assert!(session.reconcile_gap(9_000_000).is_none());
         assert_eq!(session.stop(9_000_000), StopResult::Idle);
     }
@@ -672,11 +694,11 @@ mod tests {
     fn beat_across_a_gap_does_not_extend_the_task() {
         let mut session = ready();
         session.start(&[person()], 0, "entry".into()).unwrap();
-        session.open.as_mut().unwrap().beat_ms = 1_000;
-        let beat = session.beat(1_000 + GAP_MS + 5);
+        session.open.as_mut().unwrap().beat_ms = 10_000;
+        let beat = session.beat(10_000 + GAP_MS + 5);
         assert!(beat.closed.is_some());
         assert!(session.open.is_none());
-        assert_eq!(session.queue[0].end_ms, 1_000);
+        assert_eq!(session.queue[0].end_ms, 10_000);
     }
 
     #[test]
@@ -689,6 +711,8 @@ mod tests {
         let moved = session.beat(BEAT_MS);
         assert_eq!(session.open.as_ref().unwrap().beat_ms, BEAT_MS);
         assert!(!moved.alert);
+        // Advance the last beat so the long-run check is not treated as a gap.
+        session.open.as_mut().unwrap().beat_ms = LONG_RUN_MS;
         let first = session.beat(LONG_RUN_MS + 1);
         assert!(first.alert);
         let second = session.beat(LONG_RUN_MS + 2);
@@ -734,9 +758,14 @@ mod tests {
             dashed_uuid("0000000000004000800000000000000A").as_deref(),
             Some("00000000-0000-4000-8000-00000000000a")
         );
-        assert!(notion_id_from_input("http://www.notion.so/00000000000040008000000000000001").is_none());
+        assert!(
+            notion_id_from_input("http://www.notion.so/00000000000040008000000000000001").is_none()
+        );
         assert_eq!(
-            notion_id_from_input("https://www.notion.so/Atlas-00000000000040008000000000000002?pvs=1").as_deref(),
+            notion_id_from_input(
+                "https://www.notion.so/Atlas-00000000000040008000000000000002?pvs=1"
+            )
+            .as_deref(),
             Some("00000000-0000-4000-8000-000000000002")
         );
         assert_eq!(calendar_date(0, 0), "1970-01-01");
@@ -764,7 +793,10 @@ mod tests {
             serde_json::Value::Object(map) => {
                 for (key, child) in map {
                     let lower = key.to_ascii_lowercase();
-                    if lower.contains("token") || lower.contains("secret") || lower == "authorization" {
+                    if lower.contains("token")
+                        || lower.contains("secret")
+                        || lower == "authorization"
+                    {
                         return Some(key.clone());
                     }
                     if let Some(found) = secret_key(child) {

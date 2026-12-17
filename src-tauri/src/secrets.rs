@@ -20,7 +20,9 @@ impl SecretStore for Keychain {
     }
 
     fn set(&self, token: &str) -> Result<(), String> {
-        entry()?.set_password(token).map_err(|_| "Trousseau illisible.".to_string())
+        entry()?
+            .set_password(token)
+            .map_err(|_| "Trousseau illisible.".to_string())
     }
 
     fn get(&self) -> Result<Option<String>, String> {

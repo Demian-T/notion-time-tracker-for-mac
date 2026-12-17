@@ -38,9 +38,9 @@ pub fn install(app: &mut App) -> tauri::Result<()> {
     app.set_menu(Menu::with_items(app, &[&app_menu, &edit])?)?;
 
     let idle = Image::from_bytes(include_bytes!("../icons/tray-idle.png"))?;
-    let mut tray = TrayIconBuilder::with_id("status")
+    TrayIconBuilder::with_id("status")
         .tooltip("Notion Time Tracker")
-        .icon(idle)
+        .icon_templated(idle)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -51,12 +51,8 @@ pub fn install(app: &mut App) -> tauri::Result<()> {
             {
                 on_tray_click(tray.app_handle(), &rect);
             }
-        });
-    #[cfg(target_os = "macos")]
-    {
-        tray = tray.icon_as_template(true);
-    }
-    tray.build(app)?;
+        })
+        .build(app)?;
 
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_visible_on_all_workspaces(true);
@@ -68,18 +64,20 @@ pub fn install(app: &mut App) -> tauri::Result<()> {
         });
     }
 
-    match app.global_shortcut().on_shortcut("alt+shift+m", |app, _shortcut, event| {
-        if event.state != ShortcutState::Pressed {
-            return;
-        }
-        let app = app.clone();
-        std::thread::spawn(move || {
-            app::toggle(&app);
-            if app::needs_panel(&app) {
-                show_panel(&app, None);
+    match app
+        .global_shortcut()
+        .on_shortcut("alt+shift+m", |app, _shortcut, event| {
+            if event.state != ShortcutState::Pressed {
+                return;
             }
-        });
-    }) {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                app::toggle(&app);
+                if app::needs_panel(&app) {
+                    show_panel(&app, None);
+                }
+            });
+        }) {
         Ok(()) => app::set_hotkey(app.handle(), true),
         Err(_) => app::set_hotkey(app.handle(), false),
     }
@@ -94,8 +92,7 @@ pub fn install(app: &mut App) -> tauri::Result<()> {
 }
 
 fn current_configured(app: &AppHandle) -> bool {
-    app.state::<AppState>().secrets.is_set().unwrap_or(false)
-        && crate::app::publish(app).configured
+    app.state::<AppState>().secrets.is_set().unwrap_or(false) && crate::app::publish(app).configured
 }
 
 pub fn update_tray(app: &AppHandle) {
@@ -110,9 +107,7 @@ pub fn update_tray(app: &AppHandle) {
             include_bytes!("../icons/tray-idle.png")
         };
         if let Ok(icon) = Image::from_bytes(bytes) {
-            let _ = tray.set_icon(Some(icon));
-            #[cfg(target_os = "macos")]
-            let _ = tray.set_icon_as_template(true);
+            let _ = tray.set_icon_templated(Some(icon));
         }
     }
     #[cfg(target_os = "macos")]

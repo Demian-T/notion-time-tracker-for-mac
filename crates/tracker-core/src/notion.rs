@@ -1,8 +1,7 @@
 use crate::{
-    calendar_date, dashed_uuid, notion_id_from_input, utc_stamp, Config, Draft, Project, QueueEntry,
-    StatusKind,
+    calendar_date, dashed_uuid, notion_id_from_input, utc_stamp, Config, Draft, Project,
+    QueueEntry, StatusKind,
 };
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -44,7 +43,12 @@ impl NotionError {
 }
 
 pub trait Transport {
-    fn exchange(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, NotionError>;
+    fn exchange(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, NotionError>;
 }
 
 pub struct NotionClient<T> {
@@ -73,7 +77,10 @@ impl<T: Transport> NotionClient<T> {
             let path = ds_path(&cfg.projects_ds, "/query")?;
             let page = self.transport.exchange("POST", &path, Some(&body))?;
             projects.extend(projects_from_page(&page, &cfg.fields.project_title));
-            let more = page.get("has_more").and_then(|v| v.as_bool()).unwrap_or(false);
+            let more = page
+                .get("has_more")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             cursor = page
                 .get("next_cursor")
                 .and_then(|v| v.as_str())
@@ -82,7 +89,7 @@ impl<T: Transport> NotionClient<T> {
                 break;
             }
         }
-        projects.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        projects.sort_by_key(|a| a.name.to_lowercase());
         projects.dedup_by(|a, b| a.id == b.id);
         Ok(projects)
     }
@@ -128,22 +135,25 @@ impl<T: Transport> NotionClient<T> {
             }
             Err(err) => {
                 report.time_error = err.text().to_string();
-                report.lines.push(Line::fail(format!("Time Tracking : {}.", err.text())));
+                report
+                    .lines
+                    .push(Line::fail(format!("Time Tracking : {}.", err.text())));
                 report.ok = false;
                 None
             }
         };
         let projects = match self.resolve(&draft.projects_input) {
             Ok(info) => {
-                report.lines.push(Line::ok(format!(
-                    "Projets : {}.",
-                    shown_title(&info.title)
-                )));
+                report
+                    .lines
+                    .push(Line::ok(format!("Projets : {}.", shown_title(&info.title))));
                 Some(info)
             }
             Err(err) => {
                 report.projects_error = err.text().to_string();
-                report.lines.push(Line::fail(format!("Projets : {}.", err.text())));
+                report
+                    .lines
+                    .push(Line::fail(format!("Projets : {}.", err.text())));
                 report.ok = false;
                 None
             }
@@ -323,7 +333,11 @@ pub fn parse_source(value: &Value) -> Option<SourceInfo> {
     let mut properties = BTreeMap::new();
     let props = value.get("properties")?.as_object()?;
     for (name, prop) in props {
-        let kind = prop.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let kind = prop
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         if kind.is_empty() {
             continue;
         }
@@ -356,7 +370,9 @@ fn option_names(prop: &Value, kind: &str) -> Vec<String> {
     }
     if let Some(groups) = bag.get("groups").and_then(|v| v.as_object()) {
         for group in groups.values() {
-            let Some(items) = group.as_array() else { continue };
+            let Some(items) = group.as_array() else {
+                continue;
+            };
             for option in items {
                 if let Some(name) = option.get("name").and_then(|v| v.as_str()) {
                     if !names.iter().any(|n| n == name) {
@@ -381,13 +397,43 @@ fn relation_source(prop: &Value, kind: &str) -> Option<String> {
 
 fn assess(time: &SourceInfo, projects: &SourceInfo, fields: &crate::Fields) -> Assessment {
     let specs = [
-        ("title", fields.title.as_str(), "Time Tracking", &["title"][..]),
-        ("project", fields.project.as_str(), "Time Tracking", &["relation"][..]),
-        ("start", fields.start.as_str(), "Time Tracking", &["date"][..]),
+        (
+            "title",
+            fields.title.as_str(),
+            "Time Tracking",
+            &["title"][..],
+        ),
+        (
+            "project",
+            fields.project.as_str(),
+            "Time Tracking",
+            &["relation"][..],
+        ),
+        (
+            "start",
+            fields.start.as_str(),
+            "Time Tracking",
+            &["date"][..],
+        ),
         ("end", fields.end.as_str(), "Time Tracking", &["date"][..]),
-        ("member", fields.member.as_str(), "Time Tracking", &["people"][..]),
-        ("entry", fields.entry_id.as_str(), "Time Tracking", &["rich_text"][..]),
-        ("ptitle", fields.project_title.as_str(), "Projets", &["title"][..]),
+        (
+            "member",
+            fields.member.as_str(),
+            "Time Tracking",
+            &["people"][..],
+        ),
+        (
+            "entry",
+            fields.entry_id.as_str(),
+            "Time Tracking",
+            &["rich_text"][..],
+        ),
+        (
+            "ptitle",
+            fields.project_title.as_str(),
+            "Projets",
+            &["title"][..],
+        ),
         (
             "pstatus",
             fields.project_status.as_str(),
@@ -400,10 +446,16 @@ fn assess(time: &SourceInfo, projects: &SourceInfo, fields: &crate::Fields) -> A
     let mut found = 0;
     let mut status_kind = StatusKind::Status;
     for (key, name, base, kinds) in specs {
-        let source = if base == "Time Tracking" { time } else { projects };
+        let source = if base == "Time Tracking" {
+            time
+        } else {
+            projects
+        };
         let Some(prop) = source.properties.get(name) else {
             ok = false;
-            lines.push(Line::fail(format!("Champ introuvable dans {base} : \"{name}\".")));
+            lines.push(Line::fail(format!(
+                "Champ introuvable dans {base} : \"{name}\"."
+            )));
             continue;
         };
         if !kinds.contains(&prop.kind.as_str()) {
@@ -496,7 +548,10 @@ pub fn entry_body(cfg: &Config, entry: &QueueEntry, offset_seconds: i32) -> Valu
         200,
     );
     let mut properties = Map::new();
-    properties.insert(fields.title.clone(), json!({ "title": [{ "text": { "content": title } }] }));
+    properties.insert(
+        fields.title.clone(),
+        json!({ "title": [{ "text": { "content": title } }] }),
+    );
     properties.insert(
         fields.project.clone(),
         json!({ "relation": [{ "id": entry.project_id }] }),
@@ -527,7 +582,9 @@ fn projects_from_page(page: &Value, title_field: &str) -> Vec<Project> {
     let Some(rows) = page.get("results").and_then(|v| v.as_array()) else {
         return Vec::new();
     };
-    rows.iter().filter_map(|row| project_from_page(row, title_field)).collect()
+    rows.iter()
+        .filter_map(|row| project_from_page(row, title_field))
+        .collect()
 }
 
 fn project_from_page(row: &Value, title_field: &str) -> Option<Project> {
@@ -557,7 +614,11 @@ fn page_url(page: &Value) -> String {
             return strip_query(url);
         }
     }
-    let Some(id) = page.get("id").and_then(|v| v.as_str()).and_then(dashed_uuid) else {
+    let Some(id) = page
+        .get("id")
+        .and_then(|v| v.as_str())
+        .and_then(dashed_uuid)
+    else {
         return String::new();
     };
     let compact = id.replace('-', "");
@@ -653,7 +714,12 @@ impl ReqwestTransport {
 }
 
 impl Transport for ReqwestTransport {
-    fn exchange(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, NotionError> {
+    fn exchange(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, NotionError> {
         let method = match method {
             "GET" => reqwest::Method::GET,
             "POST" => reqwest::Method::POST,
@@ -695,13 +761,10 @@ impl Transport for ReqwestTransport {
     }
 }
 
-#[derive(Deserialize)]
-struct Ignored {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fields, Person, Session};
+    use crate::{Fields, Person};
     use std::sync::Mutex;
 
     fn ids() -> (String, String, String) {
@@ -758,13 +821,17 @@ mod tests {
         }
     }
 
-    impl Transport for Fake {
-        fn exchange(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, NotionError> {
-            self.calls.lock().unwrap().push((
-                method.to_string(),
-                path.to_string(),
-                body.cloned(),
-            ));
+    impl Fake {
+        fn handle(
+            &self,
+            method: &str,
+            path: &str,
+            body: Option<&Value>,
+        ) -> Result<Value, NotionError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((method.to_string(), path.to_string(), body.cloned()));
             let (time_id, projects_id, _) = ids();
             if method == "GET" && path.ends_with(&time_id) {
                 return Ok(source(&time_id, time_props(&projects_id)));
@@ -829,6 +896,28 @@ mod tests {
         }
     }
 
+    impl Transport for Fake {
+        fn exchange(
+            &self,
+            method: &str,
+            path: &str,
+            body: Option<&Value>,
+        ) -> Result<Value, NotionError> {
+            self.handle(method, path, body)
+        }
+    }
+
+    impl Transport for &Fake {
+        fn exchange(
+            &self,
+            method: &str,
+            path: &str,
+            body: Option<&Value>,
+        ) -> Result<Value, NotionError> {
+            (*self).handle(method, path, body)
+        }
+    }
+
     fn cfg() -> Config {
         let (_, projects_id, _) = ids();
         Config {
@@ -865,11 +954,21 @@ mod tests {
         keys.sort();
         assert_eq!(
             keys,
-            vec!["End Time", "Entry ID", "Name", "Projects", "Start Time", "Team Member"]
+            vec![
+                "End Time",
+                "Entry ID",
+                "Name",
+                "Projects",
+                "Start Time",
+                "Team Member"
+            ]
         );
         assert!(body.to_string().contains("data_source_id"));
         assert!(!body.to_string().to_lowercase().contains("formula"));
-        assert_eq!(body["properties"]["Start Time"]["date"]["start"], "2023-11-14T22:13:20Z");
+        assert_eq!(
+            body["properties"]["Start Time"]["date"]["start"],
+            "2023-11-14T22:13:20Z"
+        );
         assert!(body["properties"]["Name"]["title"][0]["text"]["content"]
             .as_str()
             .unwrap()
@@ -923,8 +1022,10 @@ mod tests {
         let (time_id, projects_id, _) = ids();
         let time = parse_source(&source(&time_id, time_props(&projects_id))).unwrap();
         let projects = parse_source(&source(&projects_id, project_props())).unwrap();
-        let mut fields = Fields::default();
-        fields.done_status = "Missing".into();
+        let fields = Fields {
+            done_status: "Missing".into(),
+            ..Fields::default()
+        };
         let report = assess(&time, &projects, &fields);
         assert!(report.ok);
         assert!(report.lines.iter().any(|l| l.warn));
@@ -1018,16 +1119,9 @@ mod tests {
         let report = client.check(&draft);
         assert!(report.ok, "{:?}", report.lines);
         assert_eq!(report.projects.len(), 2);
-        assert!(report.lines.iter().any(|l| l.text.contains("enregistr") || l.text.contains("champs")));
-    }
-
-    #[allow(dead_code)]
-    fn _session_used() -> Session {
-        Session::empty()
-    }
-
-    #[allow(dead_code)]
-    fn _ignored() -> Ignored {
-        Ignored {}
+        assert!(report
+            .lines
+            .iter()
+            .any(|l| l.text.contains("enregistr") || l.text.contains("champs")));
     }
 }

@@ -1,6 +1,6 @@
 fn main() {
-    let attributes = tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&[
+    let attributes =
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "get_state",
             "clear_token",
             "check_settings",
@@ -14,8 +14,7 @@ fn main() {
             "dismiss",
             "fit_panel",
             "open_notion",
-        ]),
-    );
+        ]));
     if let Err(error) = tauri_build::try_build(attributes) {
         panic!("tauri build failed: {error}");
     }

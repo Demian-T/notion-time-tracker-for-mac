@@ -90,7 +90,11 @@ mod tests {
     fn a_token_in_the_file_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.json");
-        fs::write(&path, r#"{"version":1,"token":"nope","config":{},"session":{}}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"version":1,"token":"nope","config":{},"session":{}}"#,
+        )
+        .unwrap();
         let err = Store::new(&path).load();
         assert!(matches!(err, Err(StoreError::Parse)));
     }

@@ -4,9 +4,10 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 use tauri::{App, AppHandle, Emitter, Manager};
 use tracker_core::{
-    clean_people, clock_hm, local_offset_seconds, now_ms, token_shape_ok, validate_inputs, CheckReport,
-    CloseReason, Config, Document, Draft, Fields, InputFault, Line, NotionClient, NotionError, Person,
-    Project, QueueEntry, ReqwestTransport, Session, StartError, StatusKind, Store, Transport,
+    clean_people, clock_hm, local_offset_seconds, now_ms, token_shape_ok, validate_inputs,
+    CheckReport, CloseReason, Config, Document, Draft, Fields, InputFault, Line, NotionClient,
+    NotionError, Person, Project, QueueEntry, ReqwestTransport, Session, StartError, StatusKind,
+    Store,
 };
 
 const PROJECTS_TTL_MS: i64 = 15 * 60 * 1000;
@@ -95,7 +96,10 @@ impl AppState {
         };
         let mut flash = None;
         if let Some(note) = doc.session.reconcile_gap(now_ms()) {
-            flash = Some(note.reason.message(&clock_hm(note.at_ms, local_offset_seconds())));
+            flash = Some(
+                note.reason
+                    .message(&clock_hm(note.at_ms, local_offset_seconds())),
+            );
             let _ = store.save(&doc);
         }
         let state = AppState {
@@ -175,11 +179,19 @@ pub fn mark_shown(app: &AppHandle) {
 }
 
 pub fn hidden_recently(app: &AppHandle, within_ms: u128) -> bool {
-    lock(&app.state::<AppState>().inner).hidden_at.elapsed().as_millis() < within_ms
+    lock(&app.state::<AppState>().inner)
+        .hidden_at
+        .elapsed()
+        .as_millis()
+        < within_ms
 }
 
 pub fn shown_recently(app: &AppHandle, within_ms: u128) -> bool {
-    lock(&app.state::<AppState>().inner).shown_at.elapsed().as_millis() < within_ms
+    lock(&app.state::<AppState>().inner)
+        .shown_at
+        .elapsed()
+        .as_millis()
+        < within_ms
 }
 
 pub fn needs_panel(app: &AppHandle) -> bool {
@@ -262,7 +274,10 @@ pub fn close_for(app: &AppHandle, reason: CloseReason) {
     {
         let mut inner = lock(&state.inner);
         if let Some(note) = inner.doc.session.close_at_beat(reason) {
-            inner.flash = Some(note.reason.message(&clock_hm(note.at_ms, local_offset_seconds())));
+            inner.flash = Some(
+                note.reason
+                    .message(&clock_hm(note.at_ms, local_offset_seconds())),
+            );
             queued = matches!(note.result, tracker_core::StopResult::Queued { .. });
             let _ = state.store.save(&inner.doc);
         }
@@ -284,14 +299,23 @@ pub fn beat(app: &AppHandle) {
         let beat = inner.doc.session.beat(now);
         if beat.closed.is_some() {
             if let Some(note) = &beat.closed {
-                inner.flash = Some(note.reason.message(&clock_hm(note.at_ms, local_offset_seconds())));
+                inner.flash = Some(
+                    note.reason
+                        .message(&clock_hm(note.at_ms, local_offset_seconds())),
+                );
             }
             closed = true;
             let _ = state.store.save(&inner.doc);
         } else if beat.alert {
             alert_name = Some(beat.project_name);
             let _ = state.store.save(&inner.doc);
-        } else if inner.doc.session.open.as_ref().is_some_and(|open| open.beat_ms == now) {
+        } else if inner
+            .doc
+            .session
+            .open
+            .as_ref()
+            .is_some_and(|open| open.beat_ms == now)
+        {
             let _ = state.store.save(&inner.doc);
         }
     }
@@ -378,7 +402,12 @@ pub fn flush(app: &AppHandle) {
         match pushed {
             Ok(Ok(url)) => {
                 let mut inner = lock(&state.inner);
-                if inner.doc.session.queue.first().map(|item| item.entry_id.as_str())
+                if inner
+                    .doc
+                    .session
+                    .queue
+                    .first()
+                    .map(|item| item.entry_id.as_str())
                     == Some(entry.entry_id.as_str())
                 {
                     inner.doc.session.finish_head(url);
@@ -435,7 +464,11 @@ pub fn request_notifications(app: &AppHandle) -> View {
     publish(app)
 }
 
-pub fn check_settings(app: &AppHandle, input: SettingsInput, save: bool) -> Result<CheckResponse, String> {
+pub fn check_settings(
+    app: &AppHandle,
+    input: SettingsInput,
+    save: bool,
+) -> Result<CheckResponse, String> {
     let draft = Draft {
         time_input: input.time_input.clone(),
         projects_input: input.projects_input.clone(),
@@ -506,7 +539,10 @@ fn apply_report(state: &AppState, draft: &Draft, report: &CheckReport) {
     {
         inner.doc.session.who = None;
     }
-    inner.doc.session.replace_projects(report.projects.clone(), now_ms());
+    inner
+        .doc
+        .session
+        .replace_projects(report.projects.clone(), now_ms());
     inner.offline = false;
     inner.sync_error.clear();
     inner.flash = Some("Réglages enregistrés.".into());
@@ -554,7 +590,11 @@ fn message_response(app: &AppHandle, text: &str, _field: &str) -> CheckResponse 
             warn: false,
             text: text.to_string(),
         }],
-        time_error: if _field == "cfg-token" { String::new() } else { text.to_string() },
+        time_error: if _field == "cfg-token" {
+            String::new()
+        } else {
+            text.to_string()
+        },
         projects_error: String::new(),
         view: publish(app),
     }
@@ -590,10 +630,6 @@ fn with_saved_token<T>(
     Ok(run(&NotionClient::new(transport)))
 }
 
-pub fn queue_len(app: &AppHandle) -> usize {
-    lock(&app.state::<AppState>().inner).doc.session.queue.len()
-}
-
 pub fn running_label(app: &AppHandle) -> Option<String> {
     let state = app.state::<AppState>();
     let inner = lock(&state.inner);
@@ -607,13 +643,22 @@ pub fn tray_tip(app: &AppHandle) -> String {
     let inner = lock(&state.inner);
     let hotkey = if inner.hotkey_on { " ⌥⇧M." } else { "" };
     match &inner.doc.session.open {
-        Some(open) => format!("{}, depuis {}.{}", open.project_name, clock_hm(open.start_ms, local_offset_seconds()), hotkey),
+        Some(open) => format!(
+            "{}, depuis {}.{}",
+            open.project_name,
+            clock_hm(open.start_ms, local_offset_seconds()),
+            hotkey
+        ),
         None => format!("Aucune tâche en cours.{hotkey}"),
     }
 }
 
 pub fn is_running(app: &AppHandle) -> bool {
-    lock(&app.state::<AppState>().inner).doc.session.open.is_some()
+    lock(&app.state::<AppState>().inner)
+        .doc
+        .session
+        .open
+        .is_some()
 }
 
 #[allow(dead_code)]

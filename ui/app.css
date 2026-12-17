@@ -36,6 +36,8 @@
   --alert: #A73A34;
   --frame: transparent;
   --lift: 0 1px 2px 0 rgba(20, 22, 25, 0.05), 0 4px 16px -4px rgba(20, 22, 25, 0.08);
+  --popover-stroke: rgba(30, 32, 35, 0.12);
+  --popover-chip: rgba(255, 255, 255, 0.55);
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-figures: "Geist Figures", "Geist", var(--font-ui);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -66,6 +68,8 @@
     --alert: #FF8A80;
     --frame: rgba(255, 255, 255, 0.1);
     --lift: none;
+    --popover-stroke: rgba(255, 255, 255, 0.14);
+    --popover-chip: rgba(40, 40, 42, 0.55);
   }
 }
 :root[data-theme="dark"] {
@@ -90,6 +94,8 @@
   --alert: #FF8A80;
   --frame: rgba(255, 255, 255, 0.1);
   --lift: none;
+  --popover-stroke: rgba(255, 255, 255, 0.14);
+  --popover-chip: rgba(40, 40, 42, 0.55);
 }
 
 * { box-sizing: border-box; }
@@ -272,9 +278,9 @@ svg.ico {
   font-weight: 500;
   box-shadow: 0 0.5px 1px rgba(30, 32, 35, 0.2);
   cursor: pointer;
-  transition: background-color 0.12s var(--ease);
+  transition: background-color 0.16s var(--ease), box-shadow 0.16s var(--ease), transform 0.16s var(--ease), opacity 0.16s var(--ease);
 }
-.primary:active:not(:disabled) { background: var(--action-pressed); }
+.primary:active:not(:disabled) { background: var(--action-pressed); transform: scale(0.985); }
 .primary:disabled { opacity: 0.45; cursor: default; }
 .app[data-phase="running"] .primary {
   background: var(--bezel);
@@ -296,6 +302,7 @@ svg.ico {
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease), opacity 0.14s var(--ease);
 }
 .small:active:not(:disabled) { background: var(--pressed); }
 .small:disabled { opacity: 0.45; cursor: default; }
@@ -312,6 +319,7 @@ svg.ico {
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition: color 0.14s var(--ease), opacity 0.14s var(--ease);
 }
 .link:hover { text-decoration: underline; text-underline-offset: 2px; }
 
@@ -327,14 +335,17 @@ svg.ico {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
 }
 .icon:active { background: var(--pressed); }
 
-:root:not(.is-desktop) .primary:hover:not(:disabled) { background: var(--action-hover); }
-:root:not(.is-desktop) .app[data-phase="running"] .primary:hover { background: var(--pressed); }
-:root:not(.is-desktop) .small:hover:not(:disabled):not(.default) { background: var(--pressed); }
-:root:not(.is-desktop) .small.default:hover:not(:disabled) { background: var(--action-hover); }
-:root:not(.is-desktop) .icon:hover { background: var(--pressed); color: var(--ink); }
+@media (hover: hover) {
+  .primary:hover:not(:disabled) { background: var(--action-hover); }
+  .app[data-phase="running"] .primary:hover:not(:disabled) { background: var(--pressed); }
+  .small:hover:not(:disabled):not(.default) { background: var(--pressed); }
+  .small.default:hover:not(:disabled) { background: var(--action-hover); }
+  .icon:hover { background: var(--pressed); color: var(--ink); }
+}
 
 .notice {
   display: flex;
@@ -466,10 +477,79 @@ details.group > * + * { margin-top: 6px; }
   app-region: drag;
 }
 
-.is-popover .app { padding-top: 14px; }
+/* Menu-bar popover: native vibrancy shows through; CSS clips to a Mac radius. */
+.is-popover html,
+.is-popover body,
+.is-popover .stage {
+  background: transparent;
+}
+.is-popover .app {
+  padding-top: 14px;
+  border-radius: 14px;
+  background: transparent;
+  border: 1px solid var(--popover-stroke);
+  box-shadow: none;
+  overflow: hidden;
+  overflow-y: auto;
+  transform-origin: top center;
+}
 .is-popover .drag { display: none; }
+.is-popover .popup select,
+.is-popover .input,
+.is-popover .notice,
+.is-popover .segmented,
+.is-popover .small:not(.default),
+.is-popover .app[data-phase="running"] .primary {
+  background: var(--popover-chip);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.is-popover .view.is-enter {
+  animation: view-in 0.22s var(--ease-out) both;
+}
+.is-popover.is-revealing .app {
+  animation: panel-in 0.28s var(--spring) both;
+}
+.is-popover.is-hiding .app {
+  animation: panel-out 0.16s var(--ease-in) both;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes panel-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .clock, .primary, .segmented span, .group summary .ico { transition: none; }
-  .slot > .in, .slot > .out { animation: none; }
+  .clock, .primary, .small, .link, .icon, .segmented span, .group summary .ico { transition: none; }
+  .slot > .in, .slot > .out,
+  .is-popover .view.is-enter,
+  .is-popover.is-revealing .app,
+  .is-popover.is-hiding .app { animation: none; }
+  .primary:active:not(:disabled) { transform: none; }
 }

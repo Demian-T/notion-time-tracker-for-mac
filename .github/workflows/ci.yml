@@ -50,7 +50,8 @@ jobs:
       - name: Ad hoc sign and make a DMG
         run: |
           set -euo pipefail
-          APP="$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -type d -name '*.app' -print -quit)"
+          # Workspace Cargo.toml puts artifacts in ./target, not src-tauri/target.
+          APP="$(find target/universal-apple-darwin/release/bundle/macos -type d -name '*.app' -print -quit)"
           test -n "$APP"
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --verbose=2 "$APP"

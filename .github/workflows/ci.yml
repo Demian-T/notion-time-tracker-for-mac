@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -23,7 +27,9 @@ jobs:
 
   macos:
     needs: check
-    runs-on: macos-14
+    # macos-14 was retired (Nov 2026); jobs cancel with
+    # "macos-14-arm64-us-default is not supported".
+    runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:

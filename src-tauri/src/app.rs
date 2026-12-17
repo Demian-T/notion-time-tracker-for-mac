@@ -630,6 +630,7 @@ fn with_saved_token<T>(
     Ok(run(&NotionClient::new(transport)))
 }
 
+#[cfg(target_os = "macos")]
 pub fn running_label(app: &AppHandle) -> Option<String> {
     let state = app.state::<AppState>();
     let inner = lock(&state.inner);

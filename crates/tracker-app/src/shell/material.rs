@@ -1,55 +1,44 @@
-//! Liquid Glass / Popover panel material (product bar — not Blurred-only).
+//! Panel chrome for the GPUI PopUp.
 //!
-//! Mirrors Tauri `Effect::LiquidGlassRegular` + `Effect::Popover` fallback with
-//! 14px corner radius via `window-vibrancy` (same family as Tauri's effects).
+//! ## Do not use `window-vibrancy` on the GPUI Metal view
+//!
+//! `RawWindowHandle::AppKit.ns_view` for GPUI is the **Metal-backed** view.
+//! `apply_liquid_glass` / `apply_vibrancy` insert an effect view as a **subview
+//! of that Metal view**. Subview layers composite **above** the view’s own
+//! Metal layer, so:
+//! - solid fills can still read as tints through the frost (blue CTA bar),
+//! - glyphs disappear → blank panel (Demian cutover QA screenshot).
+//!
+//! GPUI’s own `WindowBackgroundAppearance::Blurred` attaches
+//! `NSVisualEffectView` to the **window `contentView`**, ordered **Below** the
+//! Metal sibling — correct stacking. The panel window uses that appearance
+//! (see `ui/panel.rs`); this module only reports the active kind.
+//!
+//! Liquid Glass / Popover via `window-vibrancy` stays deferred until we can
+//! parent the Metal view into `NSGlassEffectView.contentView` (or apply the
+//! effect on `contentView` the same way GPUI does).
 
 use gpui::Window;
-use raw_window_handle::HasWindowHandle;
-use window_vibrancy::{
-    apply_liquid_glass, apply_vibrancy, LiquidGlassOptions, NSGlassEffectViewStyle,
-    NSVisualEffectMaterial, NSVisualEffectState,
-};
 
-const CORNER_RADIUS: f64 = 14.0;
-
-/// Apply product chrome: Liquid Glass on macOS 26+, else Popover vibrancy.
-///
-/// Call after the PopUp is open, with a transparent (non-Blurred) GPUI background
-/// so this material is the only frosted layer.
-pub fn apply_panel_material(window: &Window) -> MaterialKind {
-    // Prefer Liquid Glass when AppKit exposes it (macOS 26+).
-    let glass = LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).radius(CORNER_RADIUS);
-    if apply_liquid_glass(window, glass).is_ok() {
-        return MaterialKind::LiquidGlass;
-    }
-
-    // Popover vibrancy — same semantic material as Tauri's fallback.
-    match apply_vibrancy(
-        window,
-        NSVisualEffectMaterial::Popover,
-        Some(NSVisualEffectState::Active),
-        Some(CORNER_RADIUS),
-    ) {
-        Ok(()) => MaterialKind::Popover,
-        Err(err) => {
-            eprintln!("panel material: Popover vibrancy failed ({err}); leaving transparent");
-            MaterialKind::None
-        }
-    }
+/// Documented hook after PopUp open. Vibrancy is owned by
+/// `WindowBackgroundAppearance::Blurred` on the panel window.
+pub fn apply_panel_material(_window: &Window) -> MaterialKind {
+    eprintln!(
+        "panel material: GpuiBlurred (window-vibrancy skipped — Metal subview overlay blanked text)"
+    );
+    MaterialKind::GpuiBlurred
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaterialKind {
+    /// GPUI `WindowBackgroundAppearance::Blurred` on the PopUp.
+    GpuiBlurred,
+    /// Reserved: Liquid Glass with Metal parented into `contentView`.
+    #[allow(dead_code)]
     LiquidGlass,
+    /// Reserved: Popover vibrancy applied on window contentView (not Metal view).
+    #[allow(dead_code)]
     Popover,
+    #[allow(dead_code)]
     None,
-}
-
-/// True when the window handle is AppKit (macOS PopUp path).
-#[allow(dead_code)]
-pub fn has_appkit_handle(window: &Window) -> bool {
-    matches!(
-        HasWindowHandle::window_handle(window).map(|h| h.as_raw()),
-        Ok(raw_window_handle::RawWindowHandle::AppKit(_))
-    )
 }

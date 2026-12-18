@@ -25,6 +25,7 @@ impl Render for SettingsShell {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("settings-shell")
+            .key_context("Settings")
             .flex()
             .flex_col()
             .gap_2()

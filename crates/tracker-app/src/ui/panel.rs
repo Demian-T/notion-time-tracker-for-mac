@@ -1,18 +1,21 @@
-//! PopUp panel under the tray — Phase 1 scaffold chrome (timer UI later).
+//! PopUp panel under the tray — timer parity + settings shell.
+
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, App, Context, Entity, FocusHandle, Global, KeyDownEvent, SharedString, Subscription,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    div, px, App, Context, Entity, FocusHandle, Global, SharedString, Subscription, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 
-use crate::actions::{DismissPanel, PasteField, ShowSettings};
+use crate::actions::{CloseSettings, DismissPanel, PasteField, ShowSettings};
 use crate::app_state::AppState;
 use crate::shell::{place_under_tray, primary_work_area, ScreenRect};
+use crate::ui::timer::{OpenSettingsRequest, TimerView};
 use crate::ui::SettingsShell;
 
 const PANEL_W: f32 = 320.0;
-const PANEL_H: f32 = 280.0;
+const PANEL_H: f32 = 360.0;
 const CORNER: f32 = 14.0;
 const FOCUS_DEBOUNCE_MS: u128 = 300;
 const HIDE_DEBOUNCE_MS: u128 = 350;
@@ -40,10 +43,12 @@ impl ShellWindows {
 pub struct PanelRoot {
     focus: FocusHandle,
     app: Entity<AppState>,
-    draft: String,
-    status: SharedString,
+    timer: Entity<TimerView>,
     settings: Option<Entity<SettingsShell>>,
     _activation: Subscription,
+    _settings_req: Subscription,
+    _app_obs: Subscription,
+    _clock: gpui::Task<()>,
 }
 
 impl PanelRoot {
@@ -51,14 +56,14 @@ impl PanelRoot {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
 
+        let timer = cx.new(|_cx| TimerView::new(app.clone()));
+
         let settings_open = app.read(cx).settings_open;
         let settings = if settings_open {
             Some(cx.new(|cx| SettingsShell::new(app.read(cx))))
         } else {
             None
         };
-
-        let status = app.read(cx).status_line();
 
         let app_for_obs = app.clone();
         let _activation = cx.observe_window_activation(window, move |this, window, cx| {
@@ -72,13 +77,52 @@ impl PanelRoot {
             this.dismiss(window, cx);
         });
 
+        let _settings_req = cx.subscribe(&timer, |this, _timer, _: &OpenSettingsRequest, cx| {
+            this.open_settings(cx);
+        });
+
+        let _app_obs = cx.observe(&app, |this, app, cx| {
+            let want = app.read(cx).settings_open;
+            let have = this.settings.is_some();
+            if want && !have {
+                this.open_settings(cx);
+            } else if !want && have {
+                this.close_settings(cx);
+            }
+            // Refresh clock / flash while panel is open.
+            let cleared = app.update(cx, |state, _| state.tick_flash());
+            if cleared {
+                // notify already from update
+            }
+            cx.notify();
+        });
+
+        let app_for_clock = app.clone();
+        let _clock = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let Ok(_) = this.update(cx, |_this, cx| {
+                let _ = app_for_clock.update(cx, |state, cx| {
+                    if state.tick_flash() {
+                        cx.notify();
+                    }
+                });
+                cx.notify();
+            }) else {
+                break;
+            };
+        });
+
         Self {
             focus,
             app,
-            draft: String::new(),
-            status,
+            timer,
             settings,
             _activation,
+            _settings_req,
+            _app_obs,
+            _clock,
         }
     }
 
@@ -86,17 +130,18 @@ impl PanelRoot {
         window.remove_window();
         self.app.update(cx, |state, _| state.mark_hidden());
         cx.update_global(|shell: &mut ShellWindows, _| {
+            shell.open_epoch = shell.open_epoch.wrapping_add(1);
+            shell.opening = false;
             shell.panel = None;
         });
         cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
+        // Settings paste lands in settings-parity; keep Cmd+V alive for shell fields.
         if let Some(item) = cx.read_from_clipboard() {
             if let Some(text) = item.text() {
-                let n = text.chars().count();
-                self.draft.push_str(&text);
-                self.status = format!("Collé {n} caractère(s).").into();
+                let _ = text;
                 cx.notify();
             }
         }
@@ -109,58 +154,50 @@ impl PanelRoot {
         });
         let shell = cx.new(|cx| SettingsShell::new(self.app.read(cx)));
         self.settings = Some(shell);
-        self.status = "Réglages (shell).".into();
+        cx.notify();
+    }
+
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.app.update(cx, |state, cx| {
+            state.settings_open = false;
+            cx.notify();
+        });
+        self.settings = None;
         cx.notify();
     }
 }
 
 impl Render for PanelRoot {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let configured = self.app.read(cx).configured();
-        let hotkey = if self.app.read(cx).hotkey_on {
-            "⌥⇧M OK"
-        } else {
-            "⌥⇧M off"
-        };
-        let path = crate::paths::state_path().display().to_string();
-
         let body = if let Some(settings) = &self.settings {
-            div().child(settings.clone())
+            div()
+                .id("settings-body")
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(settings.clone())
+                .child(
+                    div().mt_3().child(
+                        div()
+                            .id("close-settings")
+                            .rounded(px(8.))
+                            .px_3()
+                            .py_1()
+                            .bg(gpui::rgba(0xffff_ff18))
+                            .cursor_pointer()
+                            .child(SharedString::from("Fermer"))
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                this.close_settings(cx);
+                            })),
+                    ),
+                )
+                .into_any_element()
         } else {
             div()
-                .child(
-                    div()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_size(px(15.))
-                        .child("Notion Time Tracker"),
-                )
-                .child(div().mt_2().opacity(0.75).child(if configured {
-                    "Scaffold Phase 1 — timer à porter."
-                } else {
-                    "Non configuré — Réglages (shell vide)."
-                }))
-                .child(
-                    div()
-                        .mt_3()
-                        .w_full()
-                        .rounded(px(8.))
-                        .bg(gpui::rgba(0x0000_0055))
-                        .px_3()
-                        .py_2()
-                        .child(if self.draft.is_empty() {
-                            SharedString::from("Champ texte (Cmd+V)…")
-                        } else {
-                            SharedString::from(self.draft.clone())
-                        }),
-                )
-                .child(div().mt_2().opacity(0.85).child(self.status.clone()))
-                .child(
-                    div()
-                        .mt_3()
-                        .opacity(0.55)
-                        .text_size(px(11.))
-                        .child(format!("{hotkey} · {path}")),
-                )
+                .id("timer-body")
+                .size_full()
+                .child(self.timer.clone())
+                .into_any_element()
         };
 
         div()
@@ -168,33 +205,20 @@ impl Render for PanelRoot {
             .key_context("Panel")
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &DismissPanel, window, cx| {
-                this.dismiss(window, cx);
+                if this.settings.is_some() {
+                    this.close_settings(cx);
+                } else {
+                    this.dismiss(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseSettings, _window, cx| {
+                this.close_settings(cx);
             }))
             .on_action(cx.listener(|this, _: &PasteField, _window, cx| {
                 this.paste(cx);
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, _window, cx| {
                 this.open_settings(cx);
-            }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                let keystroke = &event.keystroke;
-                if keystroke.modifiers.platform || keystroke.modifiers.control {
-                    return;
-                }
-                if keystroke.key == "backspace" {
-                    if !this.draft.is_empty() {
-                        this.draft.pop();
-                        cx.notify();
-                    }
-                    return;
-                }
-                if let Some(ch) = keystroke.key_char.as_deref() {
-                    if !ch.is_empty() && !ch.chars().any(|c| c.is_control()) {
-                        this.draft.push_str(ch);
-                        this.status = "Saisie OK.".into();
-                        cx.notify();
-                    }
-                }
             }))
             .size_full()
             .p_4()

@@ -464,6 +464,19 @@
     fitPanel();
   }
 
+  function playViewEnter(view) {
+    view.classList.remove("is-enter");
+    // Force a reflow so the enter animation can restart on each screen change.
+    void view.offsetWidth;
+    view.classList.add("is-enter");
+  }
+  function revealPanel() {
+    const root = document.documentElement;
+    root.classList.remove("is-hiding");
+    root.classList.remove("is-revealing");
+    void root.offsetWidth;
+    root.classList.add("is-revealing");
+  }
   function openSettings() {
     if (screen === "settings" || !state) return;
     screen = "settings";
@@ -474,6 +487,7 @@
     closeSettingsButton.textContent = "Fermer";
     timerView.hidden = true;
     settingsView.hidden = false;
+    playViewEnter(settingsView);
     renderMac();
     $("settings-title").focus();
     fitPanel();
@@ -483,6 +497,7 @@
     screen = "timer";
     settingsView.hidden = true;
     timerView.hidden = false;
+    playViewEnter(timerView);
     render();
     $("open-settings").focus();
   }
@@ -564,10 +579,13 @@
     statusEl.textContent = "Ouvrez Notion Time Tracker.";
   } else {
     tauri.event.listen("state-changed", (event) => apply(event.payload));
-    invoke("get_state").then(apply);
+    tauri.event.listen("panel-shown", () => revealPanel());
+    invoke("get_state").then((view) => {
+      apply(view);
+      revealPanel();
+    });
     setInterval(() => {
-      paintClock();
-      if (flashText && Date.now() > flashUntil) {
+      paintClock();      if (flashText && Date.now() > flashUntil) {
         flashText = "";
         render();
       }

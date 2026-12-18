@@ -1,16 +1,17 @@
 use crate::app::{self, AppState};
 use crate::power;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::image::Image;
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Manager, PhysicalPosition, Rect, WebviewWindow};
+use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, Rect, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
 use tracker_core::{wall_jumped, CloseReason};
 
 static TRAY_RUNNING: AtomicBool = AtomicBool::new(false);
+static HIDE_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn install(app: &mut App) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
@@ -56,6 +57,7 @@ pub fn install(app: &mut App) -> tauri::Result<()> {
 
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_visible_on_all_workspaces(true);
+        apply_panel_effects(&window);
         let handle = app.handle().clone();
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::Focused(false) = event {
@@ -138,6 +140,8 @@ pub fn show_panel(app: &AppHandle, rect: Option<&Rect>) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    // Cancel any in-flight close animation so a quick reopen stays visible.
+    HIDE_GEN.fetch_add(1, Ordering::Relaxed);
     if let Some(rect) = rect {
         place(&window, rect);
     }
@@ -148,11 +152,39 @@ pub fn show_panel(app: &AppHandle, rect: Option<&Rect>) {
     let _ = window.show();
     let _ = window.set_focus();
     app::mark_shown(app);
+    let _ = app.emit("panel-shown", ());
 }
 
 pub fn hide_panel(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
+        finish_hide(app);
+        return;
+    }
+    let gen = HIDE_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = window.eval(
+        "document.documentElement.classList.remove('is-revealing');\
+         document.documentElement.classList.add('is-hiding');",
+    );
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        if HIDE_GEN.load(Ordering::Relaxed) != gen {
+            return;
+        }
+        finish_hide(&app);
+    });
+}
+
+fn finish_hide(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
+        let _ = window.eval(
+            "document.documentElement.classList.remove('is-hiding');\
+             document.documentElement.classList.remove('is-revealing');",
+        );
     }
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -190,13 +222,37 @@ fn hide_if_idle(app: &AppHandle) {
     hide_panel(app);
 }
 
+fn apply_panel_effects(window: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::window::{Effect, EffectState, EffectsBuilder};
+        // Liquid Glass on macOS 26+; Popover vibrancy is the fallback material.
+        let _ = window.set_effects(
+            EffectsBuilder::new()
+                .effects([Effect::LiquidGlassRegular, Effect::Popover])
+                .state(EffectState::Active)
+                .radius(14.0)
+                .build(),
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 fn place(window: &WebviewWindow, rect: &Rect) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let pos = rect.position.to_physical::<i32>(scale);
     let size = rect.size.to_physical::<u32>(scale);
     let panel_w = (320.0 * scale) as i32;
+    let panel_h = window
+        .outer_size()
+        .map(|size| size.height as i32)
+        .unwrap_or((420.0 * scale) as i32);
+    let margin = (8.0 * scale) as i32;
+    let gap = (4.0 * scale) as i32;
     let mut x = pos.x + size.width as i32 / 2 - panel_w / 2;
-    let y = pos.y + size.height as i32;
+    // Hang just under the tray icon; a small gap reads like a system menu popover.
+    let mut y = pos.y + size.height as i32 + gap;
     if let Ok(monitors) = window.available_monitors() {
         if let Some(monitor) = monitors.into_iter().find(|monitor| {
             let origin = monitor.position();
@@ -206,10 +262,16 @@ fn place(window: &WebviewWindow, rect: &Rect) {
                 && pos.y >= origin.y
                 && pos.y < origin.y + area.height as i32
         }) {
-            let origin = monitor.position();
-            let area = monitor.size();
-            let max_x = origin.x + area.width as i32 - panel_w - 8;
-            x = x.clamp(origin.x + 8, max_x.max(origin.x + 8));
+            // work_area respects the menu bar, dock, and notch/camera housing insets.
+            let work = monitor.work_area();
+            let origin = work.position;
+            let area = work.size;
+            let max_x = origin.x + area.width as i32 - panel_w - margin;
+            x = x.clamp(origin.x + margin, max_x.max(origin.x + margin));
+            let max_y = origin.y + area.height as i32 - panel_h - margin;
+            if y > max_y {
+                y = max_y.max(origin.y + margin);
+            }
         }
     }
     let _ = window.set_position(PhysicalPosition::new(x, y));

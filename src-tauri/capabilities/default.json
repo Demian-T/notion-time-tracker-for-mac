@@ -8,6 +8,7 @@
     "core:event:allow-unlisten",
     "allow-get-state",
     "allow-clear-token",
+    "allow-store-token",
     "allow-check-settings",
     "allow-save-settings",
     "allow-refresh-projects",
@@ -18,6 +19,10 @@
     "allow-request-notifications",
     "allow-dismiss",
     "allow-fit-panel",
-    "allow-open-notion"
+    "allow-open-notion",
+    "allow-open-external",
+    "allow-nc-preset",
+    "allow-list-notion-users",
+    "allow-search-notion-bases"
   ]
 }

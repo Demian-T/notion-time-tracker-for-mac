@@ -43,9 +43,25 @@
 
     <section class="view settings-view" id="settings-view" aria-labelledby="settings-title" hidden>
       <h1 class="title" id="settings-title" tabindex="-1">Réglages</h1>
-      <div class="group" role="group" aria-labelledby="g-conn">
+      <ol class="wizard-steps" id="wizard-steps" hidden aria-label="Étapes de configuration">
+        <li data-step="connect">Connecter</li>
+        <li data-step="bases">Bases</li>
+        <li data-step="people">Personnes</li>
+        <li data-step="test">Tester</li>
+        <li data-step="first">Première tâche</li>
+      </ol>
+
+      <div class="group" role="group" aria-labelledby="g-conn" data-wizard="connect">
         <h2 id="g-conn">Connexion Notion</h2>
         <p class="hint" id="conn-text">Un jeton d'intégration interne, limité aux deux bases. Il reste dans le Trousseau. Cette fenêtre ne le relit pas.</p>
+        <p class="hint wizard-only">
+          <button class="link" id="open-integrations" type="button">Ouvrir Mes intégrations Notion</button>
+          — créez ou ouvrez la connexion, puis collez le jeton ici.
+        </p>
+        <ul class="checklist wizard-only" id="share-checklist">
+          <li>Time Tracking partagée avec la connexion</li>
+          <li>Projets partagée avec la connexion</li>
+        </ul>
         <div class="field">
           <label for="cfg-token">Jeton</label>
           <input class="input" id="cfg-token" type="password" spellcheck="false" autocomplete="off" placeholder="Collez le jeton interne" aria-describedby="token-state cfg-token-error">
@@ -58,13 +74,27 @@
           <button class="small" id="clear-token" type="button">Retirer le jeton</button>
         </div>
       </div>
-      <div class="group" role="group" aria-labelledby="g-mac" id="mac-group">
+
+      <div class="group" role="group" aria-labelledby="g-mac" id="mac-group" data-wizard="mac">
         <h2 id="g-mac">App Mac</h2>
         <ul class="checks" id="mac-checks"></ul>
         <div class="row"><button class="small" id="notify-perm" type="button" hidden>Autoriser les notifications</button></div>
       </div>
-      <div class="group" role="group" aria-labelledby="g-bases">
+
+      <div class="group" role="group" aria-labelledby="g-bases" data-wizard="bases">
         <h2 id="g-bases">Bases</h2>
+        <div class="row wizard-only" id="preset-row">
+          <button class="small" id="apply-preset" type="button">Préremplir NC</button>
+          <p class="hint" id="preset-hint">IDs Notion Consulting. Vous pouvez coller un autre lien ensuite.</p>
+        </div>
+        <div class="field wizard-only">
+          <label for="base-search">Chercher une base accessible</label>
+          <div class="row">
+            <input class="input" id="base-search" type="search" spellcheck="false" autocomplete="off" placeholder="Time Tracking, Projets…">
+            <button class="small" id="search-bases" type="button">Chercher</button>
+          </div>
+          <div class="picker-list" id="base-results" hidden></div>
+        </div>
         <div class="field">
           <label for="cfg-time">Time Tracking</label>
           <input class="input" id="cfg-time" type="text" spellcheck="false" autocomplete="off" placeholder="Identifiant ou lien de la base" aria-describedby="bases-hint cfg-time-error">
@@ -75,16 +105,22 @@
           <input class="input" id="cfg-projects" type="text" spellcheck="false" autocomplete="off" placeholder="Identifiant ou lien de la base" aria-describedby="bases-hint cfg-projects-error">
           <p class="field-error" id="cfg-projects-error" hidden></p>
         </div>
-        <p class="hint" id="bases-hint">Collez le lien de la base Notion ou son identifiant.</p>
+        <p class="hint" id="bases-hint">Collez le lien de la base Notion ou son identifiant. Si la base a plusieurs sources, collez l'identifiant de la source.</p>
       </div>
-      <div class="group" role="group" aria-labelledby="g-people">
+
+      <div class="group" role="group" aria-labelledby="g-people" data-wizard="people">
         <h2 id="g-people">Personnes</h2>
+        <div class="row wizard-only">
+          <button class="small" id="load-users" type="button">Charger les utilisateurs Notion</button>
+        </div>
+        <div class="picker-list" id="user-results" hidden></div>
         <div class="people" id="people"></div>
         <p class="field-error" id="people-error" hidden></p>
         <div class="row"><button class="small" id="add-person" type="button">Ajouter une personne</button></div>
         <p class="hint">Le nom affiché et l'identifiant de l'utilisateur Notion écrit dans le champ Personne.</p>
       </div>
-      <details class="group" id="fields-group">
+
+      <details class="group" id="fields-group" data-wizard="fields">
         <summary><svg class="ico" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>Noms des champs</summary>
         <p class="hint">À changer seulement si un champ est renommé dans Notion.</p>
         <h3>Time Tracking</h3>
@@ -92,12 +128,28 @@
         <h3>Projets</h3>
         <div class="fields" id="fields-projects"></div>
       </details>
+
+      <div class="group" id="first-task-group" data-wizard="first" hidden>
+        <h2>Première tâche</h2>
+        <p class="hint" id="first-task-copy">Choisissez qui vous êtes et un projet, démarrez au moins 5&nbsp;secondes, puis arrêtez. Une page doit apparaître dans Time Tracking.</p>
+        <ul class="checks" id="first-task-checks" aria-live="polite"></ul>
+        <div class="row">
+          <button class="small default" id="first-task-go" type="button">Aller au minuteur</button>
+        </div>
+      </div>
+
       <div class="spacer"></div>
-      <footer class="settings-foot">
+      <footer class="settings-foot" id="full-settings-foot">
         <button class="link" id="reset" type="button">Valeurs d'origine</button>
         <div class="acts">
           <button class="small" id="close-settings" type="button">Fermer</button>
           <button class="small default" id="save" type="button">Enregistrer</button>
+        </div>
+      </footer>
+      <footer class="settings-foot" id="wizard-foot" hidden>
+        <button class="link" id="wizard-full" type="button">Réglages complets</button>
+        <div class="acts">
+          <button class="small default" id="wizard-next" type="button">Continuer</button>
         </div>
       </footer>
     </section>

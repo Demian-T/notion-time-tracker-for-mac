@@ -1,5 +1,5 @@
 use crate::{
-    calendar_date, dashed_uuid, notion_id_from_input, utc_stamp, Config, Draft, Project,
+    calendar_date, dashed_uuid, notion_id_from_input, utc_stamp, Config, Draft, Person, Project,
     QueueEntry, StatusKind,
 };
 use serde_json::{json, Map, Value};
@@ -196,6 +196,127 @@ impl<T: Transport> NotionClient<T> {
         report
     }
 
+    /// List workspace people visible to the integration (`GET /v1/users`).
+    /// Bots are skipped. Empty on Forbidden (restricted tokens) — caller keeps manual UUID path.
+    pub fn list_users(&self) -> Result<Vec<Person>, NotionError> {
+        let mut people = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGE_CAP {
+            let path = match cursor.as_deref() {
+                Some(next) => format!("/v1/users?page_size=100&start_cursor={next}"),
+                None => "/v1/users?page_size=100".into(),
+            };
+            let page = self.transport.exchange("GET", &path, None)?;
+            if let Some(results) = page.get("results").and_then(|v| v.as_array()) {
+                for row in results {
+                    if row.get("type").and_then(|v| v.as_str()) != Some("person") {
+                        continue;
+                    }
+                    let Some(id) = row.get("id").and_then(|v| v.as_str()).and_then(dashed_uuid)
+                    else {
+                        continue;
+                    };
+                    let name = row
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    people.push(Person { name, id });
+                }
+            }
+            let more = page
+                .get("has_more")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            cursor = page
+                .get("next_cursor")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            if !more || cursor.is_none() {
+                break;
+            }
+        }
+        people.sort_by_key(|a| a.name.to_lowercase());
+        people.dedup_by(|a, b| a.id == b.id);
+        Ok(people)
+    }
+
+    /// Search databases the integration can see, then resolve each to a data source.
+    /// Used by the Bases wizard step; paste override remains available.
+    pub fn search_accessible_bases(&self, query: &str) -> Result<Vec<AccessibleBase>, NotionError> {
+        let mut bases = Vec::new();
+        let mut cursor: Option<String> = None;
+        let trimmed = query.trim();
+        for _ in 0..PAGE_CAP {
+            let mut body = json!({
+                "filter": { "value": "database", "property": "object" },
+                "page_size": 25
+            });
+            if !trimmed.is_empty() {
+                body["query"] = json!(trimmed);
+            }
+            if let Some(next) = cursor.as_deref() {
+                body["start_cursor"] = json!(next);
+            }
+            let page = self.transport.exchange("POST", "/v1/search", Some(&body))?;
+            if let Some(results) = page.get("results").and_then(|v| v.as_array()) {
+                for row in results {
+                    let Some(db_id) = row.get("id").and_then(|v| v.as_str()).and_then(dashed_uuid)
+                    else {
+                        continue;
+                    };
+                    let title = rich_text(row.get("title")).unwrap_or_else(|| "Sans titre".into());
+                    let url = row
+                        .get("url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    match self.resolve_database(&db_id) {
+                        Ok(info) => bases.push(AccessibleBase {
+                            id: info.id,
+                            title: if info.title.is_empty() {
+                                title
+                            } else {
+                                info.title
+                            },
+                            url: if info.url.is_empty() { url } else { info.url },
+                        }),
+                        Err(NotionError::ManySources) => bases.push(AccessibleBase {
+                            id: db_id,
+                            title: format!("{title} (plusieurs sources)"),
+                            url,
+                        }),
+                        Err(_) => continue,
+                    }
+                }
+            }
+            let more = page
+                .get("has_more")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            cursor = page
+                .get("next_cursor")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            if !more || cursor.is_none() {
+                break;
+            }
+        }
+        bases.sort_by_key(|a| a.title.to_lowercase());
+        bases.dedup_by(|a, b| a.id == b.id);
+        Ok(bases)
+    }
+
+    /// Lightweight token ping used by the Connect wizard step.
+    pub fn ping(&self) -> Result<(), NotionError> {
+        self.transport.exchange("GET", "/v1/users/me", None)?;
+        Ok(())
+    }
+
     fn retrieve_source(&self, id: &str) -> Result<SourceInfo, NotionError> {
         let path = ds_path(id, "")?;
         let value = self.transport.exchange("GET", &path, None)?;
@@ -238,6 +359,15 @@ pub struct SourceInfo {
     pub title: String,
     pub url: String,
     pub properties: BTreeMap<String, PropInfo>,
+}
+
+/// A database / data source the integration can see (Bases picker).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessibleBase {
+    pub id: String,
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -775,6 +905,98 @@ mod tests {
             "00000000-0000-4000-8000-00000000000b".into(),
             "00000000-0000-4000-8000-00000000000c".into(),
         )
+    }
+
+    #[test]
+    fn list_users_skips_bots() {
+        struct UsersFake;
+        impl Transport for UsersFake {
+            fn exchange(
+                &self,
+                method: &str,
+                path: &str,
+                _body: Option<&Value>,
+            ) -> Result<Value, NotionError> {
+                assert_eq!(method, "GET");
+                assert!(path.starts_with("/v1/users"));
+                Ok(json!({
+                    "results": [
+                        {
+                            "object": "user",
+                            "id": "00000000-0000-4000-8000-000000000011",
+                            "type": "person",
+                            "name": "Alex"
+                        },
+                        {
+                            "object": "user",
+                            "id": "00000000-0000-4000-8000-000000000012",
+                            "type": "bot",
+                            "name": "API"
+                        },
+                        {
+                            "object": "user",
+                            "id": "00000000-0000-4000-8000-000000000013",
+                            "type": "person",
+                            "name": "Demian"
+                        }
+                    ],
+                    "has_more": false
+                }))
+            }
+        }
+        let people = NotionClient::new(UsersFake).list_users().unwrap();
+        assert_eq!(people.len(), 2);
+        assert_eq!(people[0].name, "Alex");
+        assert_eq!(people[1].name, "Demian");
+    }
+
+    #[test]
+    fn search_accessible_bases_resolves_single_source() {
+        let (time_id, projects_id, _) = ids();
+        struct SearchFake {
+            time_id: String,
+            projects_id: String,
+        }
+        impl Transport for SearchFake {
+            fn exchange(
+                &self,
+                method: &str,
+                path: &str,
+                _body: Option<&Value>,
+            ) -> Result<Value, NotionError> {
+                if method == "POST" && path == "/v1/search" {
+                    return Ok(json!({
+                        "results": [{
+                            "object": "database",
+                            "id": "00000000-0000-4000-8000-0000000000aa",
+                            "title": [{ "plain_text": "DB NC - Time Tracking" }],
+                            "url": "https://www.notion.so/db"
+                        }],
+                        "has_more": false
+                    }));
+                }
+                if method == "GET" && path == "/v1/databases/00000000-0000-4000-8000-0000000000aa" {
+                    return Ok(json!({
+                        "object": "database",
+                        "data_sources": [{ "id": self.time_id }]
+                    }));
+                }
+                if method == "GET" && path == format!("/v1/data_sources/{}", self.time_id) {
+                    return Ok(source(&self.time_id, time_props(&self.projects_id)));
+                }
+                Err(NotionError::NotFound)
+            }
+        }
+        let bases = NotionClient::new(SearchFake {
+            time_id: time_id.clone(),
+            projects_id,
+        })
+        .search_accessible_bases("")
+        .unwrap();
+        assert_eq!(bases.len(), 1);
+        assert_eq!(bases[0].id, time_id);
+        // Resolved source title ("Suivi" in the fixture) wins over the search hit title.
+        assert_eq!(bases[0].title, "Suivi");
     }
 
     fn source(id: &str, properties: Value) -> Value {

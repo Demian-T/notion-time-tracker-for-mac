@@ -117,7 +117,12 @@ impl Render for TimerView {
         let hotkey_notice = state.configured() && !state.hotkey_on;
         let project_label = selected_project
             .as_ref()
-            .and_then(|id| projects.iter().find(|p| &p.id == id).map(|p| p.name.clone()))
+            .and_then(|id| {
+                projects
+                    .iter()
+                    .find(|p| &p.id == id)
+                    .map(|p| p.name.clone())
+            })
             .unwrap_or_else(|| {
                 if projects.is_empty() {
                     "Aucun projet chargé".into()
@@ -283,12 +288,7 @@ impl Render for TimerView {
                         })
                         .cursor_pointer()
                         .child(project.name.clone())
-                        .child(
-                            div()
-                                .opacity(0.45)
-                                .text_size(px(11.))
-                                .child(shortcut),
-                        )
+                        .child(div().opacity(0.45).text_size(px(11.)).child(shortcut))
                         .on_click(cx.listener(move |this, _e, _w, cx| {
                             this.pick_project(id.clone(), cx);
                         })),
@@ -308,33 +308,15 @@ impl Render for TimerView {
             .on_action(cx.listener(|this, _: &FlushQueue, _w, cx| this.retry(cx)))
             .on_action(cx.listener(|this, _: &OpenNotion, _w, cx| this.open_notion(cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, _w, cx| this.open_settings(cx)))
-            .on_action(cx.listener(|this, _: &SelectProject1, _w, cx| {
-                this.pick_project_at(0, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject2, _w, cx| {
-                this.pick_project_at(1, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject3, _w, cx| {
-                this.pick_project_at(2, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject4, _w, cx| {
-                this.pick_project_at(3, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject5, _w, cx| {
-                this.pick_project_at(4, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject6, _w, cx| {
-                this.pick_project_at(5, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject7, _w, cx| {
-                this.pick_project_at(6, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject8, _w, cx| {
-                this.pick_project_at(7, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SelectProject9, _w, cx| {
-                this.pick_project_at(8, cx)
-            }));
+            .on_action(cx.listener(|this, _: &SelectProject1, _w, cx| this.pick_project_at(0, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject2, _w, cx| this.pick_project_at(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject3, _w, cx| this.pick_project_at(2, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject4, _w, cx| this.pick_project_at(3, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject5, _w, cx| this.pick_project_at(4, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject6, _w, cx| this.pick_project_at(5, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject7, _w, cx| this.pick_project_at(6, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject8, _w, cx| this.pick_project_at(7, cx)))
+            .on_action(cx.listener(|this, _: &SelectProject9, _w, cx| this.pick_project_at(8, cx)));
 
         if hotkey_notice {
             root = root.child(

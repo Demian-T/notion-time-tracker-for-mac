@@ -173,21 +173,19 @@ impl Render for PanelRoot {
                 .size_full()
                 .child(settings.clone())
                 .child(
-                    div()
-                        .mt_3()
-                        .child(
-                            div()
-                                .id("close-settings")
-                                .rounded(px(8.))
-                                .px_3()
-                                .py_1()
-                                .bg(gpui::rgba(0xffff_ff18))
-                                .cursor_pointer()
-                                .child(SharedString::from("Fermer"))
-                                .on_click(cx.listener(|this, _e, _w, cx| {
-                                    this.close_settings(cx);
-                                })),
-                        ),
+                    div().mt_3().child(
+                        div()
+                            .id("close-settings")
+                            .rounded(px(8.))
+                            .px_3()
+                            .py_1()
+                            .bg(gpui::rgba(0xffff_ff18))
+                            .cursor_pointer()
+                            .child(SharedString::from("Fermer"))
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                this.close_settings(cx);
+                            })),
+                    ),
                 )
                 .into_any_element()
         } else {

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString};
 use tracker_core::{
-    accept_toggle, clock_hm, local_offset_seconds, now_ms, notion_https, token_shape_ok, Document,
+    accept_toggle, clock_hm, local_offset_seconds, notion_https, now_ms, token_shape_ok, Document,
     NotionClient, NotionError, Project, ReqwestTransport, StartError, StopResult, Store,
 };
 

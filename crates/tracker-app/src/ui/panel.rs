@@ -1,0 +1,299 @@
+//! PopUp panel under the tray — Phase 1 scaffold chrome (timer UI later).
+
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    div, px, App, Context, Entity, FocusHandle, Global, KeyDownEvent, SharedString, Subscription,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+};
+
+use crate::actions::{DismissPanel, PasteField, ShowSettings};
+use crate::app_state::AppState;
+use crate::shell::{place_under_tray, primary_work_area, ScreenRect};
+use crate::ui::SettingsShell;
+
+const PANEL_W: f32 = 320.0;
+const PANEL_H: f32 = 280.0;
+const CORNER: f32 = 14.0;
+const FOCUS_DEBOUNCE_MS: u128 = 300;
+const HIDE_DEBOUNCE_MS: u128 = 350;
+
+#[derive(Default)]
+pub struct ShellWindows {
+    pub panel: Option<WindowHandle<PanelRoot>>,
+    pub last_tray: Option<ScreenRect>,
+}
+
+impl Global for ShellWindows {}
+
+pub struct PanelRoot {
+    focus: FocusHandle,
+    app: Entity<AppState>,
+    draft: String,
+    status: SharedString,
+    settings: Option<Entity<SettingsShell>>,
+    _activation: Subscription,
+}
+
+impl PanelRoot {
+    fn new(app: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+
+        let settings_open = app.read(cx).settings_open;
+        let settings = if settings_open {
+            Some(cx.new(|cx| SettingsShell::new(app.read(cx))))
+        } else {
+            None
+        };
+
+        let status = app.read(cx).status_line();
+
+        let app_for_obs = app.clone();
+        let _activation = cx.observe_window_activation(window, move |this, window, cx| {
+            if window.is_window_active() {
+                return;
+            }
+            let shown_recently = app_for_obs.read(cx).shown_recently(FOCUS_DEBOUNCE_MS);
+            if shown_recently {
+                return;
+            }
+            this.dismiss(window, cx);
+        });
+
+        Self {
+            focus,
+            app,
+            draft: String::new(),
+            status,
+            settings,
+            _activation,
+        }
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.remove_window();
+        self.app.update(cx, |state, _| state.mark_hidden());
+        cx.update_global(|shell: &mut ShellWindows, _| {
+            shell.panel = None;
+        });
+        cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+    }
+
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        if let Some(item) = cx.read_from_clipboard() {
+            if let Some(text) = item.text() {
+                let n = text.chars().count();
+                self.draft.push_str(&text);
+                self.status = format!("Collé {n} caractère(s).").into();
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.app.update(cx, |state, cx| {
+            state.settings_open = true;
+            cx.notify();
+        });
+        let shell = cx.new(|cx| SettingsShell::new(self.app.read(cx)));
+        self.settings = Some(shell);
+        self.status = "Réglages (shell).".into();
+        cx.notify();
+    }
+}
+
+impl Render for PanelRoot {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let configured = self.app.read(cx).configured();
+        let hotkey = if self.app.read(cx).hotkey_on {
+            "⌥⇧M OK"
+        } else {
+            "⌥⇧M off"
+        };
+        let path = crate::paths::state_path().display().to_string();
+
+        let body = if let Some(settings) = &self.settings {
+            div().child(settings.clone())
+        } else {
+            div()
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_size(px(15.))
+                        .child("Notion Time Tracker"),
+                )
+                .child(div().mt_2().opacity(0.75).child(if configured {
+                    "Scaffold Phase 1 — timer à porter."
+                } else {
+                    "Non configuré — Réglages (shell vide)."
+                }))
+                .child(
+                    div()
+                        .mt_3()
+                        .w_full()
+                        .rounded(px(8.))
+                        .bg(gpui::rgba(0x0000_0055))
+                        .px_3()
+                        .py_2()
+                        .child(if self.draft.is_empty() {
+                            SharedString::from("Champ texte (Cmd+V)…")
+                        } else {
+                            SharedString::from(self.draft.clone())
+                        }),
+                )
+                .child(div().mt_2().opacity(0.85).child(self.status.clone()))
+                .child(
+                    div()
+                        .mt_3()
+                        .opacity(0.55)
+                        .text_size(px(11.))
+                        .child(format!("{hotkey} · {path}")),
+                )
+        };
+
+        div()
+            .id("panel-root")
+            .key_context("Panel")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &DismissPanel, window, cx| {
+                this.dismiss(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PasteField, _window, cx| {
+                this.paste(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowSettings, _window, cx| {
+                this.open_settings(cx);
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                let keystroke = &event.keystroke;
+                if keystroke.modifiers.platform || keystroke.modifiers.control {
+                    return;
+                }
+                if keystroke.key == "backspace" {
+                    if !this.draft.is_empty() {
+                        this.draft.pop();
+                        cx.notify();
+                    }
+                    return;
+                }
+                if let Some(ch) = keystroke.key_char.as_deref() {
+                    if !ch.is_empty() && !ch.chars().any(|c| c.is_control()) {
+                        this.draft.push_str(ch);
+                        this.status = "Saisie OK.".into();
+                        cx.notify();
+                    }
+                }
+            }))
+            .size_full()
+            .p_4()
+            .rounded(px(CORNER))
+            .bg(gpui::rgba(0x1c1c_1eaa))
+            .text_color(gpui::rgb(0xf5f5f7))
+            .font_family(".SystemUIFont")
+            .text_size(px(13.))
+            .child(body)
+    }
+}
+
+pub fn toggle_panel(rect: Option<ScreenRect>, app: &Entity<AppState>, cx: &mut App) {
+    if let Some(rect) = rect {
+        cx.update_global(|shell: &mut ShellWindows, _| {
+            shell.last_tray = Some(rect);
+        });
+    }
+
+    let visible = cx.global::<ShellWindows>().panel.is_some();
+    let hidden_recently = app.read(cx).hidden_recently(HIDE_DEBOUNCE_MS);
+
+    if visible {
+        hide_panel(app, cx);
+        return;
+    }
+    if hidden_recently {
+        return;
+    }
+    show_panel(app, cx);
+}
+
+pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
+    let anchor = cx
+        .global::<ShellWindows>()
+        .last_tray
+        .unwrap_or_else(default_anchor);
+
+    let bounds = place_under_tray(anchor, PANEL_W, PANEL_H);
+
+    cx.set_activation_policy(gpui::ActivationPolicy::Regular);
+    cx.activate(true);
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: None,
+        focus: true,
+        show: true,
+        kind: WindowKind::PopUp,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Blurred,
+        ..Default::default()
+    };
+
+    let app_entity = app.clone();
+    let opening = cx.open_window(options, move |window, cx| {
+        cx.new(|cx| PanelRoot::new(app_entity, window, cx))
+    });
+
+    app.update(cx, |state, _| state.mark_shown());
+
+    let app_for_task = app.clone();
+    cx.spawn(async move |cx| match opening.await {
+        Ok(handle) => {
+            cx.update(|cx| {
+                cx.update_global(|shell: &mut ShellWindows, _| {
+                    shell.panel = Some(handle);
+                });
+                app_for_task.update(cx, |state, _| state.mark_shown());
+            });
+        }
+        Err(err) => {
+            eprintln!("failed to open panel: {err:#}");
+            cx.update(|cx| {
+                cx.update_global(|shell: &mut ShellWindows, _| {
+                    shell.panel = None;
+                });
+                app_for_task.update(cx, |state, _| state.mark_hidden());
+                cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+            });
+        }
+    })
+    .detach();
+}
+
+pub fn hide_panel(app: &Entity<AppState>, cx: &mut App) {
+    let panel = cx.update_global(|shell: &mut ShellWindows, _| shell.panel.take());
+    if let Some(handle) = panel {
+        let _ = handle.update(cx, |_panel, window, _cx| {
+            window.remove_window();
+        });
+    }
+    app.update(cx, |state, _| state.mark_hidden());
+    cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+}
+
+fn default_anchor() -> ScreenRect {
+    let work = primary_work_area();
+    ScreenRect {
+        x: work.x + work.width / 2.0 - 11.0,
+        y: work.y + work.height,
+        width: 22.0,
+        height: 22.0,
+    }
+}
+
+#[allow(dead_code)]
+fn _debounce_hint() {
+    let _ = Duration::from_millis(FOCUS_DEBOUNCE_MS as u64);
+}

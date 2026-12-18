@@ -1,56 +1,84 @@
-//! Optional Keychain round-trip with the **existing** Tauri service/account names.
-//!
-//! Uses a dedicated probe key so we never overwrite the real Notion token.
+//! Keychain SecretStore — **same service/account as Tauri** (dual-run invariant).
 
-use gpui::SharedString;
-use keyring::Entry;
+#[allow(dead_code)] // Full trait surface for settings-parity; scaffold uses is_set.
+pub trait SecretStore: Send + Sync {
+    fn is_set(&self) -> Result<bool, String>;
+    fn set(&self, token: &str) -> Result<(), String>;
+    fn get(&self) -> Result<Option<String>, String>;
+    fn delete(&self) -> Result<(), String>;
+}
 
-const SERVICE: &str = "Notion Time Tracker";
-const ACCOUNT: &str = "notion-integration";
-const SPIKE_ACCOUNT: &str = "notion-integration-gpui-spike";
-const SPIKE_VALUE: &str = "gpui-spike-probe-v1";
+#[cfg(target_os = "macos")]
+pub struct Keychain;
 
-/// Prove Keychain access under the same service name without clobbering the token.
-pub fn round_trip_note() -> SharedString {
-    match probe() {
-        Ok(note) => note.into(),
-        Err(err) => format!("Trousseau: {err}").into(),
+/// Frozen forever — changing these breaks existing Tauri installs.
+#[cfg(target_os = "macos")]
+pub const SERVICE: &str = "Notion Time Tracker";
+#[cfg(target_os = "macos")]
+pub const ACCOUNT: &str = "notion-integration";
+
+#[cfg(target_os = "macos")]
+impl SecretStore for Keychain {
+    fn is_set(&self) -> Result<bool, String> {
+        Ok(self.get()?.is_some())
+    }
+
+    fn set(&self, token: &str) -> Result<(), String> {
+        entry()?
+            .set_password(token)
+            .map_err(|_| "Trousseau illisible.".to_string())
+    }
+
+    fn get(&self) -> Result<Option<String>, String> {
+        match entry()?.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err("Trousseau illisible.".into()),
+        }
+    }
+
+    fn delete(&self) -> Result<(), String> {
+        match entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err("Trousseau illisible.".into()),
+        }
     }
 }
 
-fn probe() -> Result<String, String> {
-    // Confirm the production entry API accepts the locked service/account names.
-    let _production =
-        Entry::new(SERVICE, ACCOUNT).map_err(|_| "Trousseau illisible.".to_string())?;
+#[cfg(target_os = "macos")]
+fn entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| "Trousseau illisible.".to_string())
+}
 
-    let spike =
-        Entry::new(SERVICE, SPIKE_ACCOUNT).map_err(|_| "Trousseau illisible.".to_string())?;
-    spike
-        .set_password(SPIKE_VALUE)
-        .map_err(|_| "Trousseau écriture refusée.".to_string())?;
-    let read = spike
-        .get_password()
-        .map_err(|_| "Trousseau lecture refusée.".to_string())?;
-    if read != SPIKE_VALUE {
-        return Err("valeur spike incorrecte".into());
-    }
-    match spike.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => {}
-        Err(_) => return Err("Trousseau suppression refusée.".into()),
+#[cfg(not(target_os = "macos"))]
+pub struct Unavailable;
+
+#[cfg(not(target_os = "macos"))]
+impl SecretStore for Unavailable {
+    fn is_set(&self) -> Result<bool, String> {
+        Ok(false)
     }
 
-    let token_present = match _production.get_password() {
-        Ok(_) => true,
-        Err(keyring::Error::NoEntry) => false,
-        Err(_) => return Err("Trousseau illisible.".into()),
-    };
+    fn set(&self, _token: &str) -> Result<(), String> {
+        Err("Le Trousseau n'est disponible que sur macOS.".into())
+    }
 
-    Ok(format!(
-        "Trousseau OK (service « {SERVICE} » / compte « {ACCOUNT} »{}; spike nettoyé)",
-        if token_present {
-            ", jeton déjà présent"
-        } else {
-            ", pas encore de jeton"
-        }
-    ))
+    fn get(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn delete(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+pub fn open() -> Box<dyn SecretStore> {
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(Keychain)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Box::new(Unavailable)
+    }
 }

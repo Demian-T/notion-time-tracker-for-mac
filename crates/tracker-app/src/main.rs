@@ -1,4 +1,4 @@
-//! Notion Time Tracker — GPUI shell (Phase 1 scaffold).
+//! Notion Time Tracker — GPUI shell (Phase 2 timer parity).
 //!
 //! Build/run (macOS, Rust beta+):
 //!   cargo +beta run -p tracker-app --features gpui
@@ -43,8 +43,12 @@ mod mac {
     use gpui::{App, Entity, KeyBinding};
     use gpui_platform::application;
 
-    use crate::actions::{DismissPanel, PasteField, Quit, ShowSettings, TogglePanel};
-    use crate::app_state::AppState;
+    use crate::actions::{
+        CloseSettings, DismissPanel, FlushQueue, OpenNotion, PasteField, Quit, SelectProject1,
+        SelectProject2, SelectProject3, SelectProject4, SelectProject5, SelectProject6,
+        SelectProject7, SelectProject8, SelectProject9, ShowSettings, TogglePanel, ToggleTimer,
+    };
+    use crate::app_state::{self, AppState};
     use crate::menus;
     use crate::shell::{self, HotkeyEvent, TrayEvent};
     use crate::ui::{self, ShellWindows};
@@ -56,8 +60,29 @@ mod mac {
 
             cx.bind_keys([
                 KeyBinding::new("escape", DismissPanel, Some("Panel")),
+                KeyBinding::new("escape", CloseSettings, Some("Settings")),
                 KeyBinding::new("cmd-v", PasteField, Some("Panel")),
                 KeyBinding::new("cmd-,", ShowSettings, None),
+                KeyBinding::new("cmd-enter", ToggleTimer, Some("Panel")),
+                KeyBinding::new("cmd-enter", ToggleTimer, Some("Timer")),
+                KeyBinding::new("cmd-1", SelectProject1, Some("Panel")),
+                KeyBinding::new("cmd-2", SelectProject2, Some("Panel")),
+                KeyBinding::new("cmd-3", SelectProject3, Some("Panel")),
+                KeyBinding::new("cmd-4", SelectProject4, Some("Panel")),
+                KeyBinding::new("cmd-5", SelectProject5, Some("Panel")),
+                KeyBinding::new("cmd-6", SelectProject6, Some("Panel")),
+                KeyBinding::new("cmd-7", SelectProject7, Some("Panel")),
+                KeyBinding::new("cmd-8", SelectProject8, Some("Panel")),
+                KeyBinding::new("cmd-9", SelectProject9, Some("Panel")),
+                KeyBinding::new("cmd-1", SelectProject1, Some("Timer")),
+                KeyBinding::new("cmd-2", SelectProject2, Some("Timer")),
+                KeyBinding::new("cmd-3", SelectProject3, Some("Timer")),
+                KeyBinding::new("cmd-4", SelectProject4, Some("Timer")),
+                KeyBinding::new("cmd-5", SelectProject5, Some("Timer")),
+                KeyBinding::new("cmd-6", SelectProject6, Some("Timer")),
+                KeyBinding::new("cmd-7", SelectProject7, Some("Timer")),
+                KeyBinding::new("cmd-8", SelectProject8, Some("Timer")),
+                KeyBinding::new("cmd-9", SelectProject9, Some("Timer")),
             ]);
 
             let app = AppState::install(cx);
@@ -86,6 +111,78 @@ mod mac {
                     }
                 });
             }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &ToggleTimer, cx| {
+                    app_state::primary_action(app.clone(), cx);
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &FlushQueue, cx| {
+                    app_state::spawn_flush(app.clone(), cx);
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &OpenNotion, cx| {
+                    let _ = app.read(cx).open_notion();
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject1, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(0, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject2, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(1, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject3, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(2, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject4, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(3, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject5, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(4, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject6, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(5, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject7, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(6, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject8, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(7, cx));
+                });
+            }
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &SelectProject9, cx| {
+                    app.update(cx, |state, cx| state.choose_project_at(8, cx));
+                });
+            }
             cx.on_action(|_: &Quit, cx| {
                 cx.quit();
             });
@@ -96,13 +193,12 @@ mod mac {
                 state.hotkey_on = hotkey_rx.is_some();
             });
 
-            // Log load result once (path + configured).
             {
                 let path = crate::paths::state_path();
                 let configured = app.read(cx).configured();
                 let flash = app.read(cx).flash.clone();
                 eprintln!(
-                    "tracker-app ready — state={} configured={} flash={:?} (Accessory, no Dock)\n\
+                    "tracker-app ready — state={} configured={} flash={:?} (timer parity)\n\
                      dual-run: do not run the Tauri app at the same time (shared state.json + ⌥⇧M).",
                     path.display(),
                     configured,

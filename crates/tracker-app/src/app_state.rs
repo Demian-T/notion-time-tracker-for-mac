@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString};
-use tracker_core::{clock_hm, local_offset_seconds, now_ms, Document, Store};
+use tracker_core::{Document, Store};
 
 use crate::paths;
 use crate::secrets::{self, SecretStore};
@@ -32,25 +32,23 @@ pub struct AppState {
 
 #[allow(dead_code)]
 impl AppState {
-    /// Load `state.json`, reconcile gap, persist if needed.
+    /// Load `state.json` for display only during dual-run.
+    ///
+    /// Do **not** call `reconcile_gap` / `Store::save` here: Tauri may still own
+    /// the live session in memory, and both shells share the same
+    /// `state.json` / `state.json.tmp`. Gap close + persist return when GPUI
+    /// is the single writer (cutover / platform-services).
     pub fn open() -> Self {
         let store = Store::new(paths::state_path());
-        let mut doc = match store.load() {
+        let doc = match store.load() {
             Ok(doc) => doc,
             Err(_) => {
+                // Read-only recovery: rename corrupt file aside, do not write a new one.
                 let bad = store.path().with_extension("json.bad");
                 let _ = std::fs::rename(store.path(), &bad);
                 Document::empty()
             }
         };
-        let mut flash = None;
-        if let Some(note) = doc.session.reconcile_gap(now_ms()) {
-            flash = Some(
-                note.reason
-                    .message(&clock_hm(note.at_ms, local_offset_seconds())),
-            );
-            let _ = store.save(&doc);
-        }
         Self {
             store,
             secrets: secrets::open(),
@@ -61,7 +59,7 @@ impl AppState {
             hotkey_on: false,
             notifications_on: false,
             last_toggle_ms: 0,
-            flash,
+            flash: None,
             focus: None,
             hidden_at: Instant::now() - std::time::Duration::from_secs(10),
             shown_at: Instant::now() - std::time::Duration::from_secs(10),
@@ -74,6 +72,7 @@ impl AppState {
         cx.new(|_cx| Self::open())
     }
 
+    /// Dual-run: do not call until GPUI is the sole writer of `state.json`.
     pub fn persist(&self) -> Result<(), String> {
         self.store
             .save(&self.doc)

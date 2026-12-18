@@ -1,7 +1,5 @@
 //! PopUp panel under the tray — Phase 1 scaffold chrome (timer UI later).
 
-use std::time::Duration;
-
 use gpui::prelude::*;
 use gpui::{
     div, px, App, Context, Entity, FocusHandle, Global, KeyDownEvent, SharedString, Subscription,
@@ -22,10 +20,22 @@ const HIDE_DEBOUNCE_MS: u128 = 350;
 #[derive(Default)]
 pub struct ShellWindows {
     pub panel: Option<WindowHandle<PanelRoot>>,
+    /// Set synchronously before `open_window` so a second tray/hotkey click
+    /// cannot spawn another open while the first is still awaiting.
+    pub opening: bool,
+    /// Bumped on each show/hide so an in-flight `open_window` can detect cancel
+    /// and close itself instead of becoming an orphan after hide-during-open.
+    pub open_epoch: u64,
     pub last_tray: Option<ScreenRect>,
 }
 
 impl Global for ShellWindows {}
+
+impl ShellWindows {
+    fn panel_busy(&self) -> bool {
+        self.panel.is_some() || self.opening
+    }
+}
 
 pub struct PanelRoot {
     focus: FocusHandle,
@@ -204,10 +214,11 @@ pub fn toggle_panel(rect: Option<ScreenRect>, app: &Entity<AppState>, cx: &mut A
         });
     }
 
-    let visible = cx.global::<ShellWindows>().panel.is_some();
+    let busy = cx.global::<ShellWindows>().panel_busy();
     let hidden_recently = app.read(cx).hidden_recently(HIDE_DEBOUNCE_MS);
 
-    if visible {
+    if busy {
+        // Opening-in-flight counts as visible: hide cancels; do not open a second PopUp.
         hide_panel(app, cx);
         return;
     }
@@ -218,6 +229,18 @@ pub fn toggle_panel(rect: Option<ScreenRect>, app: &Entity<AppState>, cx: &mut A
 }
 
 pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
+    let epoch = cx.update_global(|shell: &mut ShellWindows, _| {
+        if shell.panel_busy() {
+            return None;
+        }
+        shell.opening = true;
+        shell.open_epoch = shell.open_epoch.wrapping_add(1);
+        Some(shell.open_epoch)
+    });
+    let Some(epoch) = epoch else {
+        return;
+    };
+
     let anchor = cx
         .global::<ShellWindows>()
         .last_tray
@@ -252,8 +275,26 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
     cx.spawn(async move |cx| match opening.await {
         Ok(handle) => {
             cx.update(|cx| {
+                let cancelled = cx.update_global(|shell: &mut ShellWindows, _| {
+                    if shell.open_epoch != epoch {
+                        shell.opening = false;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if cancelled {
+                    // Hide (or a newer show) cancelled this open — drop the window.
+                    let _ = handle.update(cx, |_panel, window, _cx| {
+                        window.remove_window();
+                    });
+                    app_for_task.update(cx, |state, _| state.mark_hidden());
+                    cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+                    return;
+                }
                 cx.update_global(|shell: &mut ShellWindows, _| {
                     shell.panel = Some(handle);
+                    shell.opening = false;
                 });
                 app_for_task.update(cx, |state, _| state.mark_shown());
             });
@@ -262,7 +303,10 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
             eprintln!("failed to open panel: {err:#}");
             cx.update(|cx| {
                 cx.update_global(|shell: &mut ShellWindows, _| {
-                    shell.panel = None;
+                    if shell.open_epoch == epoch {
+                        shell.panel = None;
+                        shell.opening = false;
+                    }
                 });
                 app_for_task.update(cx, |state, _| state.mark_hidden());
                 cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
@@ -273,7 +317,11 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
 }
 
 pub fn hide_panel(app: &Entity<AppState>, cx: &mut App) {
-    let panel = cx.update_global(|shell: &mut ShellWindows, _| shell.panel.take());
+    let panel = cx.update_global(|shell: &mut ShellWindows, _| {
+        shell.open_epoch = shell.open_epoch.wrapping_add(1);
+        shell.opening = false;
+        shell.panel.take()
+    });
     if let Some(handle) = panel {
         let _ = handle.update(cx, |_panel, window, _cx| {
             window.remove_window();
@@ -291,9 +339,4 @@ fn default_anchor() -> ScreenRect {
         width: 22.0,
         height: 22.0,
     }
-}
-
-#[allow(dead_code)]
-fn _debounce_hint() {
-    let _ = Duration::from_millis(FOCUS_DEBOUNCE_MS as u64);
 }

@@ -1,3 +1,11 @@
+//! Integration token storage.
+//!
+//! **GPUI shared contract (frozen):** Keychain service `Notion Time Tracker` /
+//! account `notion-integration` and the [`SecretStore`] trait methods. Dual-run
+//! with Tauri and GPUI cutover require identical names. Auth v1 = internal
+//! integration token.
+
+/// Write-only Notion integration token store (Keychain on macOS).
 pub trait SecretStore: Send + Sync {
     fn is_set(&self) -> Result<bool, String>;
     fn set(&self, token: &str) -> Result<(), String>;
@@ -8,6 +16,7 @@ pub trait SecretStore: Send + Sync {
 #[cfg(target_os = "macos")]
 pub struct Keychain;
 
+// Frozen Keychain names — do not rename without a migration plan.
 #[cfg(target_os = "macos")]
 const SERVICE: &str = "Notion Time Tracker";
 #[cfg(target_os = "macos")]

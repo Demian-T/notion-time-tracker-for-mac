@@ -464,6 +464,11 @@ pub fn request_notifications(app: &AppHandle) -> View {
     publish(app)
 }
 
+/// Test (`save=false`) or save (`save=true`) settings.
+///
+/// **GPUI shared contract:** same token resolution (empty → Keychain), validation,
+/// `NotionClient::check`, and apply-only-when-`save && ok` semantics. Wizard steps
+/// and Réglages must call this path (or an identical port), not a second Config writer.
 pub fn check_settings(
     app: &AppHandle,
     input: SettingsInput,

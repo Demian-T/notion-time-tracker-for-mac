@@ -123,6 +123,8 @@ impl<T: Transport> NotionClient<T> {
         Ok(page_url(&created))
     }
 
+    /// Resolve bases, assess schema, list active projects. Report line semantics
+    /// are frozen for GPUI settings-parity (ok / warn / fail French copy).
     pub fn check(&self, draft: &Draft) -> CheckReport {
         let mut report = CheckReport::new();
         let time = match self.resolve(&draft.time_input) {

@@ -1,3 +1,11 @@
+//! Domain model for Notion Time Tracker.
+//!
+//! **GPUI shared contracts (frozen):** `Config`, `Fields`, `Person`, `Draft`,
+//! `Document` / `DOC_VERSION`, `has_bases`, `token_shape_ok`, and the validation
+//! messages below are the settings/onboarding contract. Shell rewrites (Tauri →
+//! GPUI) must keep field names, JSON camelCase keys, and configured semantics
+//! so Keychain + `state.json` migrate. Do not redesign these types for UI chrome.
+
 use chrono::{DateTime, Datelike, Timelike};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -7,8 +15,10 @@ pub const BEAT_MS: i64 = 15_000;
 pub const GAP_MS: i64 = 5 * 60 * 1000;
 pub const LONG_RUN_MS: i64 = 3 * 60 * 60 * 1000;
 pub const TOGGLE_GAP_MS: i64 = 400;
+/// Persisted document schema version — bump only with an explicit migration.
 pub const DOC_VERSION: u32 = 1;
 
+/// Display name + Notion user UUID for the Team Member people field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Person {
@@ -24,6 +34,8 @@ pub enum StatusKind {
     Select,
 }
 
+/// Notion property name overrides. Defaults match the NC Time Tracking / Projects schema.
+/// Frozen for GPUI settings-parity — change only with intentional migration + contract doc update.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Fields {
@@ -70,6 +82,8 @@ impl Fields {
     }
 }
 
+/// Saved Notion bases + people. Token lives in Keychain, never here.
+/// `configured` in the shell := Keychain token set ∧ [`Self::has_bases`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
@@ -93,6 +107,7 @@ impl Config {
         }
     }
 
+    /// Bases + at least one person. Does not include Keychain token state.
     pub fn has_bases(&self) -> bool {
         !self.time_ds.is_empty() && !self.projects_ds.is_empty() && !self.people.is_empty()
     }
@@ -409,6 +424,7 @@ pub struct InputFault {
     pub message: String,
 }
 
+/// Settings draft for `NotionClient::check` / shell check+save. Not persisted as-is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
     pub time_input: String,
@@ -573,6 +589,7 @@ pub fn local_offset_seconds() -> i32 {
     chrono::Local::now().offset().local_minus_utc()
 }
 
+/// Internal integration token shape for v1 auth (not OAuth / MCP).
 pub fn token_shape_ok(token: &str) -> bool {
     let token = token.trim();
     (20..=200).contains(&token.len())

@@ -1,16 +1,36 @@
 Notion Time Tracker — installation (macOS 13+)
+==============================================
 
-1. Glissez « Notion Time Tracker.app » dans Applications.
+FRANÇAIS
+--------
+1. Glissez « Notion Time Tracker.app » dans Applications (ne lancez pas depuis ce volume).
 2. Éjectez ce volume.
 3. Ouvrez l’app depuis Applications (Spotlight / Launchpad).
 4. L’app n’a pas d’icône dans le Dock : cherchez-la dans la barre des menus
    (à droite), pas dans le Dock.
 
-Si Gatekeeper bloque l’ouverture (signature ad hoc, non notarisé) :
+Si Gatekeeper bloque l’ouverture (build ad hoc, pas encore notarisée) :
 
 1. Contrôle-clic sur l’app → Ouvrir → Ouvrir.
 2. En dernier recours (copie dans Applications uniquement) :
    xattr -dr com.apple.quarantine "/Applications/Notion Time Tracker.app"
 
-Ne lancez pas l’app depuis le volume DMG. Ne lancez pas Tauri et GPUI en même
-temps : ils partagent le même Trousseau et le même state.json.
+Ne lancez pas Tauri et GPUI en même temps : ils partagent le même Trousseau
+et le même state.json.
+
+
+ENGLISH
+-------
+1. Drag “Notion Time Tracker.app” into Applications (do not run from this volume).
+2. Eject this volume.
+3. Open the app from Applications (Spotlight / Launchpad).
+4. There is no Dock icon — look in the menu bar (right side), not the Dock.
+
+If Gatekeeper blocks the first open (ad-hoc signed, not notarized yet):
+
+1. Control-click the app → Open → Open.
+2. Last resort (Applications copy only):
+   xattr -dr com.apple.quarantine "/Applications/Notion Time Tracker.app"
+
+Do not run the Tauri and GPUI shells at the same time: they share Keychain
+and state.json.

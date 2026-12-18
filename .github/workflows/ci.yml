@@ -51,7 +51,7 @@ jobs:
       - run: cargo test --workspace
       - name: Build the universal app
         run: npm run tauri -- build --target universal-apple-darwin --bundles app
-      - name: Ad hoc sign and make a DMG
+      - name: Ad hoc sign and make branded DMG
         run: |
           set -euo pipefail
           # Workspace Cargo.toml puts artifacts in ./target, not src-tauri/target.
@@ -59,11 +59,14 @@ jobs:
           test -n "$APP"
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --verbose=2 "$APP"
-          hdiutil create -volname "Notion Time Tracker" -srcfolder "$APP" -ov -format UDZO "Notion Time Tracker.dmg"
+          chmod +x scripts/macos/make-dmg.sh
+          # Shared branded layout (Applications symlink, FR/EN card, background).
+          DMG_NAME="Notion Time Tracker.dmg" OUT_DIR=dist/macos \
+            ./scripts/macos/make-dmg.sh "$APP"
       - uses: actions/upload-artifact@v4
         with:
           name: Notion-Time-Tracker
-          path: Notion Time Tracker.dmg
+          path: dist/macos/Notion Time Tracker.dmg
 
   # GPUI shell — .app + arm64-first DMG on macos-15 (Metal / runtime_shaders).
   # gpui 0.3 needs Rust beta+. Universal: UNIVERSAL=1 locally (documented).
@@ -79,15 +82,26 @@ jobs:
           targets: aarch64-apple-darwin
       - name: Bundle GPUI .app (ad-hoc sign)
         run: |
-          chmod +x scripts/macos/bundle-app.sh scripts/macos/make-dmg.sh
+          chmod +x scripts/macos/bundle-app.sh scripts/macos/make-dmg.sh scripts/macos/notarize.sh
           ./scripts/macos/bundle-app.sh
-      - name: Make GPUI DMG
+      - name: Make branded GPUI DMG
         run: ./scripts/macos/make-dmg.sh
-      - name: Verify codesign
+      - name: Verify codesign + install card
         run: |
           codesign --verify --deep --verbose=2 "dist/macos/Notion Time Tracker.app"
           test -f "dist/macos/Notion Time Tracker GPUI.dmg"
+          # Confirm card is staged into the image (mount read-only).
+          MOUNT="$(hdiutil attach -readonly -nobrowse "dist/macos/Notion Time Tracker GPUI.dmg" | sed -n 's#.*\(/Volumes/.*\)#\1#p' | head -1)"
+          test -n "${MOUNT}" && test -d "${MOUNT}"
+          test -f "${MOUNT}/Lisez-moi.txt"
+          test -L "${MOUNT}/Applications"
+          hdiutil detach "${MOUNT}" -quiet
       - uses: actions/upload-artifact@v4
         with:
           name: Notion-Time-Tracker-GPUI
           path: dist/macos/Notion Time Tracker GPUI.dmg
+
+  # Notarization is intentionally NOT in this workflow.
+  # Job-level `if: secrets.*` is rejected by Actions ("Unrecognized named-value: secrets")
+  # and aborted the entire push run with 0 jobs (see PR #16). Use the manual
+  # workflow `.github/workflows/notarize.yml` + scripts/macos/NOTARIZATION.md instead.

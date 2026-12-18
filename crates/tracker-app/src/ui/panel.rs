@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, App, Context, Entity, FocusHandle, Global, SharedString, Subscription, Window,
+    div, px, App, Context, Entity, FocusHandle, Global, Subscription, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 
-use crate::actions::{CloseSettings, DismissPanel, PasteField, ShowSettings};
+use crate::actions::{CloseSettings, DismissPanel, ShowSettings};
 use crate::app_state::AppState;
 use crate::shell::{place_under_tray, primary_work_area, ScreenRect};
 use crate::ui::timer::{OpenSettingsRequest, TimerView};
@@ -16,6 +16,7 @@ use crate::ui::SettingsShell;
 
 const PANEL_W: f32 = 320.0;
 const PANEL_H: f32 = 360.0;
+const SETTINGS_PANEL_H: f32 = 560.0;
 const CORNER: f32 = 14.0;
 const FOCUS_DEBOUNCE_MS: u128 = 300;
 const HIDE_DEBOUNCE_MS: u128 = 350;
@@ -60,7 +61,7 @@ impl PanelRoot {
 
         let settings_open = app.read(cx).settings_open;
         let settings = if settings_open {
-            Some(cx.new(|cx| SettingsShell::new(app.read(cx))))
+            Some(cx.new(|cx| SettingsShell::new(app.clone(), window, cx)))
         } else {
             None
         };
@@ -78,22 +79,15 @@ impl PanelRoot {
         });
 
         let _settings_req = cx.subscribe(&timer, |this, _timer, _: &OpenSettingsRequest, cx| {
-            this.open_settings(cx);
+            this.request_settings(cx);
         });
 
         let _app_obs = cx.observe(&app, |this, app, cx| {
             let want = app.read(cx).settings_open;
-            let have = this.settings.is_some();
-            if want && !have {
-                this.open_settings(cx);
-            } else if !want && have {
-                this.close_settings(cx);
+            if !want && this.settings.is_some() {
+                this.settings = None;
             }
-            // Refresh clock / flash while panel is open.
-            let cleared = app.update(cx, |state, _| state.tick_flash());
-            if cleared {
-                // notify already from update
-            }
+            let _ = app.update(cx, |state, _| state.tick_flash());
             cx.notify();
         });
 
@@ -137,24 +131,16 @@ impl PanelRoot {
         cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
     }
 
-    fn paste(&mut self, cx: &mut Context<Self>) {
-        // Settings paste lands in settings-parity; keep Cmd+V alive for shell fields.
-        if let Some(item) = cx.read_from_clipboard() {
-            if let Some(text) = item.text() {
-                let _ = text;
-                cx.notify();
-            }
-        }
-    }
-
-    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+    pub fn request_settings(&mut self, cx: &mut Context<Self>) {
         self.app.update(cx, |state, cx| {
             state.settings_open = true;
             cx.notify();
         });
-        let shell = cx.new(|cx| SettingsShell::new(self.app.read(cx)));
-        self.settings = Some(shell);
         cx.notify();
+    }
+
+    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        self.request_settings(cx);
     }
 
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
@@ -165,32 +151,30 @@ impl PanelRoot {
         self.settings = None;
         cx.notify();
     }
+
+    fn ensure_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let want = self.app.read(cx).settings_open;
+        if want && self.settings.is_none() {
+            let shell = cx.new(|cx| SettingsShell::new(self.app.clone(), window, cx));
+            self.settings = Some(shell);
+        } else if !want && self.settings.is_some() {
+            self.settings = None;
+        }
+    }
 }
 
 impl Render for PanelRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_settings(window, cx);
+
         let body = if let Some(settings) = &self.settings {
             div()
                 .id("settings-body")
                 .flex()
                 .flex_col()
                 .size_full()
+                .overflow_y_scroll()
                 .child(settings.clone())
-                .child(
-                    div().mt_3().child(
-                        div()
-                            .id("close-settings")
-                            .rounded(px(8.))
-                            .px_3()
-                            .py_1()
-                            .bg(gpui::rgba(0xffff_ff18))
-                            .cursor_pointer()
-                            .child(SharedString::from("Fermer"))
-                            .on_click(cx.listener(|this, _e, _w, cx| {
-                                this.close_settings(cx);
-                            })),
-                    ),
-                )
                 .into_any_element()
         } else {
             div()
@@ -214,11 +198,8 @@ impl Render for PanelRoot {
             .on_action(cx.listener(|this, _: &CloseSettings, _window, cx| {
                 this.close_settings(cx);
             }))
-            .on_action(cx.listener(|this, _: &PasteField, _window, cx| {
-                this.paste(cx);
-            }))
             .on_action(cx.listener(|this, _: &ShowSettings, _window, cx| {
-                this.open_settings(cx);
+                this.request_settings(cx);
             }))
             .size_full()
             .p_4()
@@ -270,7 +251,12 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
         .last_tray
         .unwrap_or_else(default_anchor);
 
-    let bounds = place_under_tray(anchor, PANEL_W, PANEL_H);
+    let height = if app.read(cx).settings_open {
+        SETTINGS_PANEL_H
+    } else {
+        PANEL_H
+    };
+    let bounds = place_under_tray(anchor, PANEL_W, height);
 
     cx.set_activation_policy(gpui::ActivationPolicy::Regular);
     cx.activate(true);

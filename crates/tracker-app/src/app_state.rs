@@ -4,8 +4,9 @@ use std::time::Instant;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString};
 use tracker_core::{
-    accept_toggle, local_offset_seconds, notion_https, now_ms, token_shape_ok, Document,
-    NotionClient, NotionError, Project, ReqwestTransport, StartError, StopResult, Store,
+    accept_toggle, clean_people, local_offset_seconds, notion_https, now_ms, token_shape_ok,
+    validate_inputs, CheckReport, Config, Document, Draft, Fields, InputFault, Line, NotionClient,
+    NotionError, Person, Project, ReqwestTransport, StartError, StopResult, Store,
 };
 
 use crate::paths;
@@ -337,6 +338,253 @@ impl AppState {
             .map_err(|err| format!("Ouverture impossible: {err}"))?;
         Ok(())
     }
+
+    /// Clear Keychain token (does not wipe Config bases/people).
+    pub fn clear_token(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.secrets.delete()?;
+        cx.notify();
+        Ok(())
+    }
+}
+
+/// Draft + write-only token — same shape as Tauri `SettingsInput`.
+#[derive(Clone, Debug)]
+pub struct SettingsDraft {
+    pub time_input: String,
+    pub projects_input: String,
+    pub token: String,
+    pub people: Vec<Person>,
+    pub fields: Fields,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckLine {
+    pub ok: bool,
+    pub warn: bool,
+    pub wait: bool,
+    pub text: String,
+}
+
+impl CheckLine {
+    pub fn wait(text: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            warn: false,
+            wait: true,
+            text: text.into(),
+        }
+    }
+
+    pub fn from_core(line: &Line) -> Self {
+        Self {
+            ok: line.ok,
+            warn: line.warn,
+            wait: false,
+            text: line.text.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckResult {
+    pub ok: bool,
+    pub lines: Vec<CheckLine>,
+    pub time_error: String,
+    pub projects_error: String,
+    pub token_error: String,
+    pub people_error: String,
+    pub invalid_fields: Vec<String>,
+}
+
+fn check_result_from_report(report: &CheckReport) -> CheckResult {
+    let people_error = report
+        .lines
+        .iter()
+        .find(|line| !line.ok && people_line(&line.text))
+        .map(|line| line.text.clone())
+        .unwrap_or_default();
+    CheckResult {
+        ok: report.ok,
+        lines: report.lines.iter().map(CheckLine::from_core).collect(),
+        time_error: capitalize(&report.time_error),
+        projects_error: capitalize(&report.projects_error),
+        token_error: String::new(),
+        people_error,
+        invalid_fields: Vec::new(),
+    }
+}
+
+fn people_line(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("personne") || lower.contains("identifiant")
+}
+
+fn apply_report(state: &mut AppState, draft: &Draft, report: &CheckReport) {
+    let people = clean_people(&draft.people);
+    state.doc.config = Config {
+        time_ds: report.time_ds.clone(),
+        projects_ds: report.projects_ds.clone(),
+        time_url: report.time_url.clone(),
+        people: people.clone(),
+        fields: draft.fields.clone(),
+        status_kind: report.status_kind,
+    };
+    if state
+        .doc
+        .session
+        .who
+        .as_ref()
+        .is_some_and(|id| !people.iter().any(|person| &person.id == id))
+    {
+        state.doc.session.who = None;
+    }
+    state
+        .doc
+        .session
+        .replace_projects(report.projects.clone(), now_ms());
+    state.offline = false;
+    state.sync_error.clear();
+    state.set_flash("Réglages enregistrés.");
+    let _ = state.persist();
+}
+
+fn fault_result(faults: &[InputFault]) -> CheckResult {
+    let time_error = faults
+        .iter()
+        .find(|fault| fault.field == "time")
+        .map(|fault| fault.message.clone())
+        .unwrap_or_default();
+    let projects_error = faults
+        .iter()
+        .find(|fault| fault.field == "projects")
+        .map(|fault| fault.message.clone())
+        .unwrap_or_default();
+    let people = faults.iter().find(|fault| fault.field == "people");
+    let mut lines = vec![CheckLine {
+        ok: false,
+        warn: false,
+        wait: false,
+        text: "Corrigez les champs signalés.".into(),
+    }];
+    let mut people_error = String::new();
+    if let Some(person) = people {
+        people_error = person.message.clone();
+        lines.push(CheckLine {
+            ok: false,
+            warn: false,
+            wait: false,
+            text: person.message.clone(),
+        });
+    }
+    let invalid_fields: Vec<String> = faults.iter().map(|f| f.field.clone()).collect();
+    CheckResult {
+        ok: false,
+        lines,
+        time_error,
+        projects_error,
+        token_error: String::new(),
+        people_error,
+        invalid_fields,
+    }
+}
+
+fn message_result(text: &str, field: Option<&str>) -> CheckResult {
+    let mut token_error = String::new();
+    let mut time_error = String::new();
+    match field {
+        Some("token") => token_error = text.to_string(),
+        Some("time") => time_error = text.to_string(),
+        _ => {}
+    }
+    CheckResult {
+        ok: false,
+        lines: vec![CheckLine {
+            ok: false,
+            warn: false,
+            wait: false,
+            text: text.to_string(),
+        }],
+        time_error,
+        projects_error: String::new(),
+        token_error,
+        people_error: String::new(),
+        invalid_fields: field.map(|f| vec![f.to_string()]).unwrap_or_default(),
+    }
+}
+
+/// Prepare token + draft for a background Notion check.
+/// Returns `Err(CheckResult)` for validation / token faults (no network).
+pub fn prepare_settings_check(
+    state: &AppState,
+    input: &SettingsDraft,
+    save: bool,
+) -> Result<(String, Draft), CheckResult> {
+    let draft = Draft {
+        time_input: input.time_input.clone(),
+        projects_input: input.projects_input.clone(),
+        people: input.people.clone(),
+        fields: input.fields.clone(),
+    };
+    let faults = validate_inputs(&draft);
+    if !faults.is_empty() {
+        return Err(fault_result(&faults));
+    }
+
+    let typed = input.token.trim();
+    let token = if typed.is_empty() {
+        match state.secrets.get() {
+            Ok(Some(value)) if token_shape_ok(&value) => value,
+            Ok(_) => {
+                return Err(message_result(
+                    "Enregistrez le jeton d'intégration.",
+                    Some("token"),
+                ));
+            }
+            Err(err) => return Err(message_result(&err, Some("token"))),
+        }
+    } else if token_shape_ok(typed) {
+        if save {
+            if let Err(err) = state.secrets.set(typed) {
+                return Err(message_result(&err, Some("token")));
+            }
+        }
+        typed.to_string()
+    } else {
+        return Err(message_result("Jeton non reconnu.", Some("token")));
+    };
+    Ok((token, draft))
+}
+
+pub fn run_notion_check(token: String, draft: &Draft) -> Result<CheckReport, String> {
+    match ReqwestTransport::new(token) {
+        Ok(transport) => Ok(NotionClient::new(transport).check(draft)),
+        Err(err) => Err(err.text().to_owned()),
+    }
+}
+
+pub fn finish_settings_check(
+    state: &mut AppState,
+    draft: &Draft,
+    report: CheckReport,
+    save: bool,
+) -> CheckResult {
+    if save && report.ok {
+        apply_report(state, draft, &report);
+    }
+    let mut result = check_result_from_report(&report);
+    if save && !report.ok {
+        result.lines.push(CheckLine {
+            ok: false,
+            warn: false,
+            wait: false,
+            text: "Réglages non enregistrés.".into(),
+        });
+    }
+    result
+}
+
+pub fn check_transport_error(err: &str) -> CheckResult {
+    message_result(err, None)
 }
 
 /// Spawn a projects refresh on a background thread; updates `AppState` when done.

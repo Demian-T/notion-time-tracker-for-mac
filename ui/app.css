@@ -433,6 +433,78 @@ details.group > * + * { margin-top: 6px; }
   border-top: 1px solid var(--line);
 }
 
+/* ---------- First-run wizard ---------- */
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--muted);
+}
+.wizard-steps li {
+  position: relative;
+  padding-right: 10px;
+}
+.wizard-steps li:not(:last-child)::after {
+  content: "·";
+  position: absolute;
+  right: 0;
+  color: var(--line);
+}
+.wizard-steps .is-current {
+  color: var(--ink);
+  font-weight: 600;
+}
+.wizard-steps .is-done {
+  color: var(--link);
+}
+.checklist {
+  margin: 0 0 10px;
+  padding: 0 0 0 1.1em;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.checklist li { margin: 2px 0; }
+.settings-view:not(.is-wizard) .wizard-only { display: none; }
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+.picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--popover-chip, var(--surface));
+  font-size: 12px;
+  line-height: 15px;
+  text-align: left;
+  color: var(--ink);
+}
+.picker-item span {
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+.picker-item:hover { border-color: var(--field-line); }
+#preset-row { align-items: center; flex-wrap: wrap; }
+#preset-hint { margin: 0; flex: 1; min-width: 12ch; }
+
 /* ---------- Install panel, shown outside the desktop app ---------- */
 .install { width: 100%; max-width: 300px; padding-top: 14px; }
 .install h2 { margin: 0 0 6px; font-size: 15px; line-height: 20px; font-weight: 600; text-wrap: balance; }

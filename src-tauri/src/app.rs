@@ -459,6 +459,54 @@ pub fn clear_token(app: &AppHandle) -> Result<View, String> {
     Ok(publish(app))
 }
 
+/// Connect wizard step: validate shape, store in Keychain, optional `/users/me` ping.
+/// Does not write Config — Bases / Personnes / Tester still go through `check_settings`.
+pub fn store_token(app: &AppHandle, token: String) -> Result<View, String> {
+    let typed = token.trim();
+    if typed.is_empty() {
+        if app.state::<AppState>().secrets.is_set().unwrap_or(false) {
+            return Ok(publish(app));
+        }
+        return Err("Collez le jeton d'intégration.".into());
+    }
+    if !token_shape_ok(typed) {
+        return Err("Jeton non reconnu.".into());
+    }
+    let state = app.state::<AppState>();
+    let transport =
+        ReqwestTransport::new(typed.to_string()).map_err(|err| err.text().to_string())?;
+    NotionClient::new(transport)
+        .ping()
+        .map_err(|err| err.text().to_string())?;
+    state.secrets.set(typed)?;
+    Ok(publish(app))
+}
+
+pub fn nc_preset() -> tracker_core::NcPreset {
+    tracker_core::nc_preset()
+}
+
+pub fn list_notion_users(app: &AppHandle) -> Result<Vec<Person>, String> {
+    let state = app.state::<AppState>();
+    match with_saved_token(&state, |client| client.list_users())? {
+        Ok(people) => Ok(people),
+        Err(NotionError::Forbidden) | Err(NotionError::Unauthorized) => Ok(Vec::new()),
+        Err(err) => Err(err.text().to_string()),
+    }
+}
+
+pub fn search_notion_bases(
+    app: &AppHandle,
+    query: String,
+) -> Result<Vec<tracker_core::AccessibleBase>, String> {
+    let state = app.state::<AppState>();
+    match with_saved_token(&state, |client| client.search_accessible_bases(&query))? {
+        Ok(bases) => Ok(bases),
+        Err(NotionError::Forbidden) | Err(NotionError::Unauthorized) => Ok(Vec::new()),
+        Err(err) => Err(err.text().to_string()),
+    }
+}
+
 pub fn request_notifications(app: &AppHandle) -> View {
     crate::panel::request_notifications(app);
     publish(app)

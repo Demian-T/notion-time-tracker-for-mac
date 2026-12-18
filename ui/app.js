@@ -23,6 +23,15 @@
     projectStatus: "Status",
     doneStatus: "Complete",
   };
+  const WIZARD_STEPS = ["connect", "bases", "people", "test", "first"];
+  const WIZARD_TITLES = {
+    connect: "Connecter",
+    bases: "Bases",
+    people: "Personnes",
+    test: "Tester",
+    first: "Première tâche",
+  };
+  const INTEGRATIONS_URL = "https://www.notion.so/my-integrations";
   const NB = "\u00a0";
   const ICONS = {
     ok: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>',
@@ -51,6 +60,11 @@
   const closeSettingsButton = $("close-settings");
   const saveButton = $("save");
   const testButton = $("test");
+  const wizardStepsEl = $("wizard-steps");
+  const wizardFoot = $("wizard-foot");
+  const fullFoot = $("full-settings-foot");
+  const wizardNext = $("wizard-next");
+  const firstTaskChecks = $("first-task-checks");
 
   const tauri = window.__TAURI__;
   const invoke = (command, args) => tauri.core.invoke(command, args);
@@ -67,6 +81,13 @@
   let flashSeen = "";
   let flashUntil = 0;
   let openedSettings = false;
+  /** @type {null | string} */
+  let wizardStep = null;
+  let ncPreset = null;
+  let firstTaskArmed = false;
+  let firstTaskStartedAt = 0;
+  let firstTaskHadOpen = false;
+  let firstTaskEntryUrl = "";
   const reduceMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -93,6 +114,7 @@
   }
 
   function apply(view) {
+    const prevOpen = state && state.open;
     state = view;
     if (view.flash && view.flash !== flashSeen) {
       flashSeen = view.flash;
@@ -101,11 +123,70 @@
     }
     if (view.focus === "who") focusWho();
     if (view.focus === "project") select.focus();
+    watchFirstTask(prevOpen, view);
     render();
     if (!openedSettings && view && !view.configured) {
       openedSettings = true;
-      openSettings();
+      openSettings(true);
     }
+  }
+
+  function watchFirstTask(prevOpen, view) {
+    if (!firstTaskArmed || wizardStep !== "first") return;
+    if (!prevOpen && view.open) {
+      firstTaskHadOpen = true;
+      firstTaskStartedAt = view.open.startMs || Date.now();
+      paintFirstTask([
+        { wait: true, text: "Minuteur démarré. Attendez au moins 5 secondes, puis arrêtez." },
+      ]);
+      return;
+    }
+    if (prevOpen && !view.open && firstTaskHadOpen) {
+      const elapsed = Date.now() - firstTaskStartedAt;
+      if (elapsed < 5000) {
+        paintFirstTask([
+          { ok: false, text: "Trop court : démarrez à nouveau et attendez au moins 5 secondes." },
+        ]);
+        firstTaskHadOpen = false;
+        return;
+      }
+      if (view.syncBusy || (view.queue && view.queue.length)) {
+        paintFirstTask([{ wait: true, text: "Envoi vers Notion…" }]);
+        return;
+      }
+      if (view.last && view.last.url) {
+        firstTaskEntryUrl = view.last.url;
+        firstTaskArmed = false;
+        paintFirstTask([
+          { ok: true, text: "Entrée créée dans Time Tracking." },
+          { ok: true, text: "Ouvrir dans Notion pour vérifier." },
+        ]);
+        return;
+      }
+      if (view.syncError) {
+        paintFirstTask([{ ok: false, text: view.syncError }]);
+        return;
+      }
+      paintFirstTask([
+        { ok: false, warn: true, text: "Arrêt enregistré, mais aucune page Notion n'est encore visible. Réessayez ou Ouvrir dans Notion." },
+      ]);
+    }
+    if (firstTaskHadOpen && !view.open && view.syncBusy) {
+      paintFirstTask([{ wait: true, text: "Envoi vers Notion…" }]);
+    }
+    if (firstTaskHadOpen && !view.open && !view.syncBusy && view.last && view.last.url && !firstTaskEntryUrl) {
+      firstTaskEntryUrl = view.last.url;
+      firstTaskArmed = false;
+      paintFirstTask([
+        { ok: true, text: "Entrée créée dans Time Tracking." },
+        { ok: true, text: "Ouvrir dans Notion pour vérifier." },
+      ]);
+    }
+  }
+
+  function paintFirstTask(lines) {
+    fillChecks(firstTaskChecks, lines);
+    fitPanel();
   }
 
   function fitClock() {
@@ -277,7 +358,7 @@
     statusEl.classList.toggle("is-alert", line.alert);
     retry.hidden = !state.queue.length || state.syncBusy;
     retry.textContent = "Réessayer";
-    const hasLink = !!(state.last && state.last.url) || !!(state.config && state.config.timeUrl);
+    const hasLink = !!(state.last && state.last.url) || !!(state.config && state.config.timeUrl) || !!firstTaskEntryUrl;
     notionLink.disabled = !hasLink;
     notionLink.title = state.last && state.last.url
       ? "Ouvre la dernière entrée dans Notion"
@@ -415,7 +496,11 @@
     checking = on;
     saveButton.disabled = on;
     testButton.disabled = on;
+    wizardNext.disabled = on;
     saveButton.textContent = on ? "Vérification…" : "Enregistrer";
+    if (wizardStep === "test") {
+      wizardNext.textContent = on ? "Vérification…" : "Enregistrer et continuer";
+    }
   }
   function markInvalid(ids) {
     for (const id of ids) {
@@ -429,7 +514,7 @@
     }
   }
   async function runCheck(save) {
-    if (checking) return;
+    if (checking) return false;
     clearErrors();
     setChecking(true);
     fillChecks(checksEl, [{ wait: true, text: "Lecture des bases dans Notion…" }]);
@@ -439,7 +524,7 @@
     } catch (err) {
       setChecking(false);
       fillChecks(checksEl, [{ ok: false, text: String(err && err.message || err || "Échec de synchro. Réessayez.") }]);
-      return;
+      return false;
     }
     setChecking(false);
     apply(result.view);
@@ -462,11 +547,246 @@
     }
     fillChecks(checksEl, lines);
     fitPanel();
+    return !!result.ok;
+  }
+
+  function showWizardChrome() {
+    const inWizard = wizardStep !== null;
+    settingsView.classList.toggle("is-wizard", inWizard);
+    wizardStepsEl.hidden = !inWizard;
+    wizardFoot.hidden = !inWizard;
+    fullFoot.hidden = inWizard;
+    $("settings-title").textContent = inWizard
+      ? `Réglages · ${WIZARD_TITLES[wizardStep]}`
+      : "Réglages";
+    for (const li of wizardStepsEl.querySelectorAll("li")) {
+      const step = li.dataset.step;
+      const index = WIZARD_STEPS.indexOf(step);
+      const current = WIZARD_STEPS.indexOf(wizardStep);
+      li.classList.toggle("is-current", step === wizardStep);
+      li.classList.toggle("is-done", index < current);
+    }
+    for (const group of settingsView.querySelectorAll("[data-wizard]")) {
+      const key = group.getAttribute("data-wizard");
+      let show = !inWizard;
+      if (inWizard) {
+        if (key === "mac" || key === "fields") show = false;
+        else if (key === "first") show = wizardStep === "first";
+        else if (wizardStep === "first") show = false;
+        else if (wizardStep === "test") {
+          // Reuse Connexion checks + Tester on the Test step (same check_settings path).
+          show = key === "connect";
+        } else {
+          show = key === wizardStep;
+        }
+      }
+      group.hidden = !show;
+    }
+    if (inWizard) {
+      wizardNext.textContent = wizardStep === "test"
+        ? "Enregistrer et continuer"
+        : wizardStep === "first"
+          ? "Aller au minuteur"
+          : "Continuer";
+      wizardNext.hidden = wizardStep === "first";
+    }
+    fitPanel();
+  }
+
+  function startWizard() {
+    wizardStep = "connect";
+    firstTaskArmed = false;
+    firstTaskHadOpen = false;
+    firstTaskEntryUrl = "";
+    paintFirstTask([]);
+    showWizardChrome();
+  }
+
+  function exitWizardToFull() {
+    wizardStep = null;
+    showWizardChrome();
+  }
+
+  function finishWizard() {
+    wizardStep = null;
+    firstTaskArmed = false;
+    showWizardChrome();
+    closeSettings();
+  }
+
+  async function wizardContinue() {
+    if (!wizardStep || checking) return;
+    if (wizardStep === "connect") {
+      clearErrors();
+      const token = $("cfg-token").value;
+      try {
+        const view = await invoke("store_token", { token });
+        apply(view);
+        $("cfg-token").value = "";
+        setError("cfg-token", "");
+        fillChecks(checksEl, [{ ok: true, text: "Jeton enregistré dans le Trousseau." }]);
+        wizardStep = "bases";
+        showWizardChrome();
+        maybeApplyPresetSilent();
+      } catch (err) {
+        setError("cfg-token", String(err && err.message || err));
+        fillChecks(checksEl, [{ ok: false, text: String(err && err.message || err) }]);
+      }
+      return;
+    }
+    if (wizardStep === "bases") {
+      if (!$("cfg-time").value.trim() || !$("cfg-projects").value.trim()) {
+        if (!$("cfg-time").value.trim()) setError("cfg-time", "Indiquez Time Tracking.");
+        if (!$("cfg-projects").value.trim()) setError("cfg-projects", "Indiquez Projets.");
+        return;
+      }
+      wizardStep = "people";
+      showWizardChrome();
+      return;
+    }
+    if (wizardStep === "people") {
+      const people = readDraft().people.filter((p) => p.name && p.id);
+      if (!people.length) {
+        $("people-error").hidden = false;
+        $("people-error").textContent = "Ajoutez au moins une personne avec un identifiant.";
+        return;
+      }
+      wizardStep = "test";
+      showWizardChrome();
+      return;
+    }
+    if (wizardStep === "test") {
+      const ok = await runCheck(true);
+      if (ok) {
+        wizardStep = "first";
+        firstTaskArmed = true;
+        firstTaskHadOpen = false;
+        firstTaskEntryUrl = "";
+        paintFirstTask([
+          { ok: true, text: "Connexion et bases enregistrées." },
+          { wait: true, text: "Au minuteur : qui → projet → début (≥ 5 s) → fin." },
+        ]);
+        showWizardChrome();
+      }
+      return;
+    }
+  }
+
+  async function ensurePreset() {
+    if (ncPreset) return ncPreset;
+    ncPreset = await invoke("nc_preset");
+    return ncPreset;
+  }
+
+  async function maybeApplyPresetSilent() {
+    const conf = state && state.config;
+    if (conf && conf.timeDs && conf.projectsDs) return;
+    if ($("cfg-time").value.trim() || $("cfg-projects").value.trim()) return;
+    try {
+      const preset = await ensurePreset();
+      $("cfg-time").value = preset.timeDs;
+      $("cfg-projects").value = preset.projectsDs;
+      if ((!conf || !conf.people || !conf.people.length) && preset.people && preset.people.length) {
+        peopleBox.replaceChildren(...preset.people.map(personRow));
+        updateRemoveButtons();
+      }
+      for (const field of FIELDS) {
+        const input = $("cfg-" + field.key);
+        if (input && !input.value.trim() && preset.fields[field.key]) {
+          input.value = preset.fields[field.key];
+        }
+      }
+      markDirty();
+    } catch (_) { /* preset optional */ }
+  }
+
+  async function applyPreset() {
+    const preset = await ensurePreset();
+    $("cfg-time").value = preset.timeDs;
+    $("cfg-projects").value = preset.projectsDs;
+    peopleBox.replaceChildren(...preset.people.map(personRow));
+    updateRemoveButtons();
+    for (const field of FIELDS) $("cfg-" + field.key).value = preset.fields[field.key] || DEFAULT_FIELDS[field.key];
+    clearErrors();
+    markDirty();
+    fillChecks(checksEl, [{ ok: true, text: `Prérempli : ${preset.timeTitle} + ${preset.projectsTitle}.` }]);
+    fitPanel();
+  }
+
+  function renderPicker(container, items, onPick) {
+    container.hidden = !items.length;
+    container.replaceChildren(...items.map((item) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "picker-item";
+      button.textContent = item.title || item.name;
+      const meta = document.createElement("span");
+      meta.textContent = item.id;
+      button.append(meta);
+      button.addEventListener("click", () => onPick(item));
+      return button;
+    }));
+    fitPanel();
+  }
+
+  async function searchBases() {
+    const query = $("base-search").value.trim();
+    fillChecks(checksEl, [{ wait: true, text: "Recherche des bases…" }]);
+    try {
+      const bases = await invoke("search_notion_bases", { query });
+      if (!bases.length) {
+        fillChecks(checksEl, [{ ok: false, warn: true, text: "Aucune base accessible. Vérifiez le partage, ou collez un lien." }]);
+        $("base-results").hidden = true;
+        return;
+      }
+      fillChecks(checksEl, [{ ok: true, text: `${bases.length} base(s) trouvée(s). Cliquez pour remplir.` }]);
+      renderPicker($("base-results"), bases, (base) => {
+        const title = (base.title || "").toLowerCase();
+        if (/time|tracking|suivi|temps/.test(title) || !$("cfg-time").value.trim()) {
+          $("cfg-time").value = base.id;
+        } else {
+          $("cfg-projects").value = base.id;
+        }
+        markDirty();
+      });
+    } catch (err) {
+      fillChecks(checksEl, [{ ok: false, text: String(err && err.message || err) }]);
+    }
+  }
+
+  async function loadUsers() {
+    fillChecks(checksEl, [{ wait: true, text: "Lecture des utilisateurs Notion…" }]);
+    try {
+      const users = await invoke("list_notion_users");
+      if (!users.length) {
+        fillChecks(checksEl, [{ ok: false, warn: true, text: "Liste utilisateurs indisponible. Saisissez le nom et l'identifiant à la main." }]);
+        $("user-results").hidden = true;
+        return;
+      }
+      fillChecks(checksEl, [{ ok: true, text: `${users.length} personne(s). Cliquez pour ajouter.` }]);
+      renderPicker($("user-results"), users.map((u) => ({ title: u.name, id: u.id, name: u.name })), (user) => {
+        const empty = Array.from(peopleBox.children).find((row) => {
+          const [name, id] = row.querySelectorAll("input");
+          return !name.value.trim() && !id.value.trim();
+        });
+        if (empty) {
+          const [name, id] = empty.querySelectorAll("input");
+          name.value = user.name;
+          id.value = user.id;
+        } else {
+          peopleBox.append(personRow({ name: user.name, id: user.id }));
+          updateRemoveButtons();
+        }
+        markDirty();
+        fitPanel();
+      });
+    } catch (err) {
+      fillChecks(checksEl, [{ ok: false, text: String(err && err.message || err) }]);
+    }
   }
 
   function playViewEnter(view) {
     view.classList.remove("is-enter");
-    // Force a reflow so the enter animation can restart on each screen change.
     void view.offsetWidth;
     view.classList.add("is-enter");
   }
@@ -477,7 +797,7 @@
     void root.offsetWidth;
     root.classList.add("is-revealing");
   }
-  function openSettings() {
+  function openSettings(asWizard) {
     if (screen === "settings" || !state) return;
     screen = "settings";
     fillSettings(state.config);
@@ -489,6 +809,11 @@
     settingsView.hidden = false;
     playViewEnter(settingsView);
     renderMac();
+    if (asWizard || !state.configured) startWizard();
+    else {
+      wizardStep = null;
+      showWizardChrome();
+    }
     $("settings-title").focus();
     fitPanel();
   }
@@ -510,7 +835,7 @@
   primary.addEventListener("click", async () => {
     if (!state) return;
     if (!state.configured) {
-      openSettings();
+      openSettings(true);
       return;
     }
     if (!state.open && !state.projects.length) {
@@ -526,7 +851,7 @@
   });
   select.addEventListener("change", () => invoke("choose_project", { id: select.value }).then(apply));
   retry.addEventListener("click", () => invoke("flush_queue").then(apply));
-  $("open-settings").addEventListener("click", openSettings);
+  $("open-settings").addEventListener("click", () => openSettings(false));
   closeSettingsButton.addEventListener("click", closeSettings);
   saveButton.addEventListener("click", () => runCheck(true));
   testButton.addEventListener("click", () => runCheck(false));
@@ -546,6 +871,29 @@
     row.querySelector("input").focus();
     fitPanel();
   });
+  $("wizard-full").addEventListener("click", exitWizardToFull);
+  $("wizard-next").addEventListener("click", () => wizardContinue());
+  $("first-task-go").addEventListener("click", () => {
+    firstTaskArmed = true;
+    finishWizard();
+    flashText = "Choisissez qui / un projet, démarrez ≥ 5 s, puis arrêtez.";
+    flashUntil = Date.now() + 12000;
+    render();
+  });
+  $("open-integrations").addEventListener("click", () => {
+    invoke("open_external", { url: INTEGRATIONS_URL }).catch(() => {});
+  });
+  $("apply-preset").addEventListener("click", () => applyPreset().catch((err) => {
+    fillChecks(checksEl, [{ ok: false, text: String(err && err.message || err) }]);
+  }));
+  $("search-bases").addEventListener("click", () => searchBases());
+  $("base-search").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      searchBases();
+    }
+  });
+  $("load-users").addEventListener("click", () => loadUsers());
   settingsView.addEventListener("input", markDirty);
   $("fields-group").addEventListener("toggle", fitPanel);
   notionLink.addEventListener("click", () => invoke("open_notion").catch(() => {}));
@@ -585,7 +933,8 @@
       revealPanel();
     });
     setInterval(() => {
-      paintClock();      if (flashText && Date.now() > flashUntil) {
+      paintClock();
+      if (flashText && Date.now() > flashUntil) {
         flashText = "";
         render();
       }

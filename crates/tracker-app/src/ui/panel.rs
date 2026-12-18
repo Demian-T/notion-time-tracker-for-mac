@@ -204,8 +204,9 @@ impl Render for PanelRoot {
             .size_full()
             .p_4()
             .rounded(px(CORNER))
-            // Light tint over Liquid Glass / Popover material (not opaque chrome).
-            .bg(gpui::rgba(0x1c1c_1e66))
+            // Tint over GPUI Blurred (contentView-level vibrancy). Alpha high
+            // enough for light text; not opaque chrome.
+            .bg(gpui::rgba(0x1c1c_1eb8))
             .text_color(gpui::rgb(0xf5f5f7))
             .font_family(".SystemUIFont")
             .text_size(px(13.))
@@ -271,8 +272,10 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        // Transparent so shell::material can own Liquid Glass / Popover (not Blurred-only).
-        window_background: WindowBackgroundAppearance::Transparent,
+        // Blurred = GPUI attaches NSVisualEffectView on window contentView
+        // *below* the Metal sibling. Do NOT use Transparent + window-vibrancy
+        // on ns_view (Metal): that overlays frost and blanks glyphs.
+        window_background: WindowBackgroundAppearance::Blurred,
         ..Default::default()
     };
 

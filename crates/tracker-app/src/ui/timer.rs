@@ -166,6 +166,7 @@ impl Render for TimerView {
                         } else {
                             gpui::rgba(0x0000_0000)
                         })
+                        .text_color(gpui::rgb(0xf5f5f7))
                         .opacity(if disabled { 0.55 } else { 1.0 })
                         .cursor_pointer()
                         .child(person.name.clone())
@@ -191,10 +192,11 @@ impl Render for TimerView {
                     .bg(gpui::rgba(0x0000_0040))
                     .px_3()
                     .py_1()
+                    .text_color(gpui::rgb(0xf5f5f7))
                     .opacity(if running { 0.55 } else { 1.0 })
                     .cursor_pointer()
                     .child(who_label)
-                    .child(div().opacity(0.55).child("▾"))
+                    .child(div().text_color(gpui::rgb(0xa1a1a6)).child("▾"))
                     .on_click(cx.listener(|this, _e, _w, cx| this.toggle_who_menu(cx))),
             );
             if self.who_menu_open && !running {
@@ -245,6 +247,7 @@ impl Render for TimerView {
                 .bg(gpui::rgba(0x0000_0040))
                 .px_3()
                 .py_1()
+                .text_color(gpui::rgb(0xf5f5f7))
                 .opacity(if running || projects.is_empty() {
                     0.55
                 } else {
@@ -252,7 +255,7 @@ impl Render for TimerView {
                 })
                 .cursor_pointer()
                 .child(div().flex_1().child(project_label))
-                .child(div().opacity(0.55).child("▾"))
+                .child(div().text_color(gpui::rgb(0xa1a1a6)).child("▾"))
                 .on_click(cx.listener(|this, _e, _w, cx| this.toggle_projects(cx))),
         );
         if self.projects_open && !running && !projects.is_empty() {
@@ -335,6 +338,7 @@ impl Render for TimerView {
             div()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_size(px(15.))
+                .text_color(gpui::rgb(0xf5f5f7))
                 .child("Notion Time Tracker"),
         )
         .child(
@@ -342,7 +346,12 @@ impl Render for TimerView {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().opacity(0.65).text_size(px(11.)).child("Qui"))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(gpui::rgb(0xa1a1a6))
+                        .child("Qui"),
+                )
                 .child(who_row),
         )
         .child(
@@ -350,7 +359,12 @@ impl Render for TimerView {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().opacity(0.65).text_size(px(11.)).child("Projet"))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(gpui::rgb(0xa1a1a6))
+                        .child("Projet"),
+                )
                 .child(project_block),
         )
         .child(

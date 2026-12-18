@@ -32,7 +32,10 @@ or another `tracker-app` is already running (one-process fence). Phase 1+ GPUI i
 - User notifications (long-run 3 h + Autoriser)
 - Tray title clock + idle/run icons + tooltip
 - Panel placement clamped to `NSScreen.visibleFrame` (work_area)
-- Liquid Glass / Popover material (not Blurred-only)
+- Panel blur via GPUI `WindowBackgroundAppearance::Blurred` (contentView-level).
+  Do not apply `window-vibrancy` on the Metal `ns_view` — it overlays frost and
+  blanks text (cutover QA). Liquid Glass/Popover via vibrancy deferred until
+  Metal is parented into `NSGlassEffectView.contentView`.
 
 ## Packaging
 

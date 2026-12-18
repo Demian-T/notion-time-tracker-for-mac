@@ -4,8 +4,6 @@ Menu-bar time tracker for macOS 13 and later. It reads active projects from one 
 
 The app has no Dock icon. It lives in the menu bar. Option-Shift-M starts or stops the timer from anywhere.
 
-**Pour Alex (install + onboarding) :** see [docs/alex-handoff.md](docs/alex-handoff.md) — French one-pager (DMG → menu bar → wizard → which DBs to share). The DMG ships the same Gatekeeper steps in `Lisez-moi.txt`.
-
 ## Configure the integration
 
 Use one **internal** Notion integration (shared NC token for v1). Share **only** the two databases with it: **Time Tracking** and **Projects**.

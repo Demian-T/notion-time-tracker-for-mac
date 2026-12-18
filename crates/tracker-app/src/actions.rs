@@ -9,7 +9,7 @@ actions!(
         TogglePanel,
         /// Hide the panel (Escape / focus loss).
         DismissPanel,
-        /// Open the empty Réglages shell (settings-parity lands later).
+        /// Open Réglages / wizard.
         ShowSettings,
         /// Close Réglages and return to the timer.
         CloseSettings,

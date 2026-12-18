@@ -1,4 +1,4 @@
-//! Notion Time Tracker — GPUI shell (Phase 2 timer parity).
+//! Notion Time Tracker — GPUI shell (Phase 3 settings parity).
 //!
 //! Build/run (macOS, Rust beta+):
 //!   cargo +beta run -p tracker-app --features gpui
@@ -58,7 +58,7 @@ mod mac {
             cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
             cx.set_menus(menus::app_menus());
 
-            cx.bind_keys([
+            let mut keys = vec![
                 KeyBinding::new("escape", DismissPanel, Some("Panel")),
                 KeyBinding::new("escape", CloseSettings, Some("Settings")),
                 KeyBinding::new("cmd-v", PasteField, Some("Panel")),
@@ -83,7 +83,9 @@ mod mac {
                 KeyBinding::new("cmd-7", SelectProject7, Some("Timer")),
                 KeyBinding::new("cmd-8", SelectProject8, Some("Timer")),
                 KeyBinding::new("cmd-9", SelectProject9, Some("Timer")),
-            ]);
+            ];
+            keys.extend(ui::text_field_bindings());
+            cx.bind_keys(keys);
 
             let app = AppState::install(cx);
             cx.set_global(ShellWindows::default());

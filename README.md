@@ -4,11 +4,13 @@ Menu-bar time tracker for macOS 13 and later. It reads active projects from one 
 
 The app has no Dock icon. It lives in the menu bar. Option-Shift-M starts or stops the timer from anywhere.
 
+**Pour Alex (install + onboarding) :** see [docs/alex-handoff.md](docs/alex-handoff.md) — French one-pager (DMG → menu bar → wizard → which DBs to share). The DMG ships the same Gatekeeper steps in `Lisez-moi.txt`.
+
 ## Configure the integration
 
-Create one internal Notion integration and share only the two databases with it: Time Tracking, and Projects.
+Use one **internal** Notion integration (shared NC token for v1). Share **only** the two databases with it: **Time Tracking** and **Projects**.
 
-Open the app. Réglages asks for four things.
+On first launch, Réglages opens as a short wizard: Connecter → Bases → Personnes → Tester → Première tâche. After that, full Réglages still covers:
 
 1. The integration token. It is stored in the macOS Keychain under the service `Notion Time Tracker`. The window cannot read it back.
 2. The Time Tracking database, as a Notion link or a data source id.
@@ -21,10 +23,15 @@ A finished task becomes one page. The title is `<project> — YYYY-MM-DD`. Start
 
 ## Open the ad hoc build
 
-The GitHub Actions artifact is a DMG. The app inside is signed ad hoc (`codesign -`). Gatekeeper will not treat it as a notarized app.
+The GitHub Actions artifact is a DMG. The app inside is signed ad hoc (`codesign -`). Gatekeeper will not treat it as a notarized app. Same ladder as the DMG **Lisez-moi** card:
 
-1. Open the DMG and copy `Notion Time Tracker` to Applications.
-2. Control-click the app and choose Open, then Open again.
-3. If macOS still says the app is damaged, run `xattr -dr com.apple.quarantine` on the copied app and open it again.
+1. Open the DMG and drag `Notion Time Tracker.app` to **Applications**.
+2. Eject the volume. Open the app **from Applications** (Spotlight / Launchpad) — look in the **menu bar**, not the Dock.
+3. If Gatekeeper blocks: Control-click the app → Open → Open.
+4. Last resort (Applications copy only):
 
-There is no auto-updater in this version.
+```bash
+xattr -dr com.apple.quarantine "/Applications/Notion Time Tracker.app"
+```
+
+Do not launch from the DMG volume. There is no auto-updater in this version.

@@ -1,5 +1,7 @@
 //! PopUp panel under the tray — timer parity + settings shell.
 
+use std::time::Duration;
+
 use gpui::prelude::*;
 use gpui::{
     div, px, App, Context, Entity, FocusHandle, Global, SharedString, Subscription, Window,
@@ -128,6 +130,8 @@ impl PanelRoot {
         window.remove_window();
         self.app.update(cx, |state, _| state.mark_hidden());
         cx.update_global(|shell: &mut ShellWindows, _| {
+            shell.open_epoch = shell.open_epoch.wrapping_add(1);
+            shell.opening = false;
             shell.panel = None;
         });
         cx.set_activation_policy(gpui::ActivationPolicy::Accessory);

@@ -19,7 +19,7 @@ pub fn install() -> Option<std::sync::mpsc::Receiver<HotkeyEvent>> {
     std::mem::forget(manager);
 
     std::thread::Builder::new()
-        .name("ntt-spike-hotkey".into())
+        .name("ntt-hotkey".into())
         .spawn(move || {
             let receiver = GlobalHotKeyEvent::receiver();
             while let Ok(event) = receiver.recv() {

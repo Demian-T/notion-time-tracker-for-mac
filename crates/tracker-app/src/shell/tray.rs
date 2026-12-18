@@ -12,7 +12,7 @@ use objc2::{define_class, msg_send, sel, AllocAnyThread, MainThreadOnly};
 use objc2_app_kit::{NSImage, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
 use objc2_foundation::{MainThreadMarker, NSData, NSString};
 
-use crate::geometry::ScreenRect;
+use super::geometry::ScreenRect;
 
 #[derive(Debug, Clone, Copy)]
 pub enum TrayEvent {
@@ -28,7 +28,7 @@ thread_local! {
 define_class!(
     // SAFETY: NSObject subclass with no ivars; MainThreadOnly matches AppKit.
     #[unsafe(super(objc2::runtime::NSObject))]
-    #[name = "NttSpikeTrayTarget"]
+    #[name = "NttTrayTarget"]
     #[thread_kind = MainThreadOnly]
     pub struct TrayTarget;
 
@@ -66,14 +66,14 @@ pub fn install(_cx: &mut App) -> Option<std::sync::mpsc::Receiver<TrayEvent>> {
     let target: Retained<TrayTarget> = unsafe { msg_send![TrayTarget::alloc(mtm), init] };
 
     if let Some(button) = status_item.button(mtm) {
-        if let Some(image) = template_image(include_bytes!("../resources/tray-idle.png")) {
+        if let Some(image) = template_image(include_bytes!("../../resources/tray-idle.png")) {
             button.setImage(Some(&image));
         }
         button.setTitle(&NSString::from_str(""));
         unsafe {
             let _: () = msg_send![
                 &*button,
-                setToolTip: &*NSString::from_str("Notion Time Tracker — GPUI spike (⌥⇧M)")
+                setToolTip: &*NSString::from_str("Notion Time Tracker (⌥⇧M)")
             ];
             // msg_send avoids ProtocolObject vs AnyObject friction on setTarget.
             let _: () = msg_send![&*button, setTarget: &*target];

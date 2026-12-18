@@ -21,17 +21,38 @@ The default field names are `Name`, `Projects`, `Start Time`, `End Time`, `Team 
 
 A finished task becomes one page. The title is `<project> — YYYY-MM-DD`. Start and end are UTC datetimes. `Entry ID` is a UUID. If the send fails, the entry stays on disk and is sent later. A retry looks up that `Entry ID` before creating another page.
 
-## Open the ad hoc build
+## Install from the DMG (ad-hoc share)
 
-The GitHub Actions artifact is a DMG. The app inside is signed ad hoc (`codesign -`). Gatekeeper will not treat it as a notarized app. Same ladder as the DMG **Lisez-moi** card:
+GitHub Actions uploads a branded DMG (`Notion Time Tracker.dmg` for Tauri, `Notion Time Tracker GPUI.dmg` for the GPUI shell). The app inside is signed ad hoc (`codesign -`) until Developer ID notarization is wired — see [`scripts/macos/NOTARIZATION.md`](scripts/macos/NOTARIZATION.md). Same ladder as the DMG **Lisez-moi** card (FR + EN).
 
-1. Open the DMG and drag `Notion Time Tracker.app` to **Applications**.
-2. Eject the volume. Open the app **from Applications** (Spotlight / Launchpad) — look in the **menu bar**, not the Dock.
-3. If Gatekeeper blocks: Control-click the app → Open → Open.
-4. Last resort (Applications copy only):
+### Français
+
+1. Ouvrez le DMG et **glissez** `Notion Time Tracker.app` dans **Applications** (ne lancez pas depuis le volume).
+2. Éjectez le volume.
+3. Ouvrez l’app depuis Applications (Spotlight / Launchpad).
+4. Cherchez l’icône dans la **barre des menus** (à droite) — **pas** dans le Dock.
+5. Si Gatekeeper bloque : **Contrôle-clic** → Ouvrir → Ouvrir.
+6. Dernier recours (copie Applications uniquement) :
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Notion Time Tracker.app"
 ```
 
-Do not launch from the DMG volume. There is no auto-updater in this version.
+### English
+
+1. Open the DMG and **drag** `Notion Time Tracker.app` into **Applications** (do not run from the volume).
+2. Eject the volume.
+3. Open the app from Applications (Spotlight / Launchpad).
+4. Look in the **menu bar** (right side) — **not** the Dock.
+5. If Gatekeeper blocks: **Control-click** → Open → Open.
+6. Last resort (Applications copy only):
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Notion Time Tracker.app"
+```
+
+There is no auto-updater in this version.
+
+## Packaging scripts
+
+Shared Tauri / GPUI path under [`scripts/macos/`](scripts/macos/README.md): `bundle-app.sh`, branded `make-dmg.sh`, fail-closed `notarize.sh`. Notarization is a separate manual workflow (see `NOTARIZATION.md`) until Apple team secrets exist.

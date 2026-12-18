@@ -102,7 +102,8 @@ mod mac {
                 let configured = app.read(cx).configured();
                 let flash = app.read(cx).flash.clone();
                 eprintln!(
-                    "tracker-app ready — state={} configured={} flash={:?} (Accessory, no Dock)",
+                    "tracker-app ready — state={} configured={} flash={:?} (Accessory, no Dock)\n\
+                     dual-run: do not run the Tauri app at the same time (shared state.json + ⌥⇧M).",
                     path.display(),
                     configured,
                     flash

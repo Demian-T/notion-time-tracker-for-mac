@@ -4,17 +4,19 @@ use std::time::Instant;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString};
 use tracker_core::{
-    accept_toggle, clean_people, local_offset_seconds, notion_https, now_ms, token_shape_ok,
-    validate_inputs, CheckReport, Config, Document, Draft, Fields, InputFault, Line, NotionClient,
-    NotionError, Person, Project, ReqwestTransport, StartError, StopResult, Store,
+    accept_toggle, clean_people, clock_hm, local_offset_seconds, notion_https, now_ms,
+    token_shape_ok, tray_clock, validate_inputs, CheckReport, CloseReason, Config, Document, Draft,
+    Fields, InputFault, Line, NotionClient, NotionError, Person, Project, ReqwestTransport,
+    StartError, StopResult, Store,
 };
 
 use crate::paths;
 use crate::secrets::{self, SecretStore};
+use crate::shell;
+
+const PROJECTS_TTL_MS: i64 = 15 * 60 * 1000;
 
 /// Mirrors today’s Tauri `AppState` / `Inner` for the GPUI shell.
-/// `notifications_on` / `was_locked` reserved for platform-services.
-#[allow(dead_code)]
 pub struct AppState {
     pub store: Store,
     pub secrets: Box<dyn SecretStore>,
@@ -345,6 +347,182 @@ impl AppState {
         cx.notify();
         Ok(())
     }
+
+    /// Show panel after hotkey when not configured or start focused a field.
+    pub fn needs_panel(&self) -> bool {
+        !self.configured() || self.focus.is_some()
+    }
+
+    /// Close open task at last beat (sleep / lock / quit / gap).
+    /// Returns whether a flush should follow (skipped for Quit, matching Tauri).
+    pub fn close_for(&mut self, reason: CloseReason, cx: &mut Context<Self>) -> bool {
+        let Some(note) = self.doc.session.close_at_beat(reason) else {
+            return false;
+        };
+        self.set_flash(
+            note.reason
+                .message(&clock_hm(note.at_ms, local_offset_seconds())),
+        );
+        let queued = matches!(note.result, StopResult::Queued { .. });
+        let _ = self.persist();
+        cx.notify();
+        queued && reason != CloseReason::Quit
+    }
+
+    /// 2 s beat: gap close, long-run alert flag, persist when beat advanced.
+    /// Returns `(alert_project_name, closed)`.
+    pub fn beat(&mut self, cx: &mut Context<Self>) -> (Option<String>, bool) {
+        let now = now_ms();
+        let beat = self.doc.session.beat(now);
+        if beat.closed.is_some() {
+            if let Some(note) = &beat.closed {
+                self.set_flash(
+                    note.reason
+                        .message(&clock_hm(note.at_ms, local_offset_seconds())),
+                );
+            }
+            let _ = self.persist();
+            cx.notify();
+            return (None, true);
+        }
+        if beat.alert {
+            let name = beat.project_name;
+            let _ = self.persist();
+            cx.notify();
+            return (Some(name), false);
+        }
+        if self
+            .doc
+            .session
+            .open
+            .as_ref()
+            .is_some_and(|open| open.beat_ms == now)
+        {
+            let _ = self.persist();
+        }
+        (None, false)
+    }
+
+    /// Rising edge of screen lock → close with Lock reason.
+    pub fn on_lock_edge(&mut self, locked: bool, cx: &mut Context<Self>) -> bool {
+        let edge = locked && !self.was_locked;
+        self.was_locked = locked;
+        if edge {
+            return self.close_for(CloseReason::Lock, cx);
+        }
+        false
+    }
+
+    pub fn projects_ttl_due(&self) -> bool {
+        self.token_configured()
+            && self.doc.config.has_bases()
+            && !self.sync_busy
+            && !self.projects_loading
+            && now_ms().saturating_sub(self.doc.session.projects_at) > PROJECTS_TTL_MS
+    }
+
+    pub fn tray_title(&self) -> Option<String> {
+        let open = self.doc.session.open.as_ref()?;
+        let elapsed = now_ms().saturating_sub(open.start_ms);
+        Some(tray_clock(elapsed))
+    }
+
+    pub fn tray_tip(&self) -> String {
+        let hotkey = if self.hotkey_on { " ⌥⇧M." } else { "" };
+        match &self.doc.session.open {
+            Some(open) => format!(
+                "{}, depuis {}.{}",
+                open.project_name,
+                clock_hm(open.start_ms, local_offset_seconds()),
+                hotkey
+            ),
+            None => format!("Aucune tâche en cours.{hotkey}"),
+        }
+    }
+
+    pub fn refresh_tray(&self) {
+        shell::tray::update(
+            self.doc.session.open.is_some(),
+            self.tray_title().as_deref(),
+            &self.tray_tip(),
+        );
+    }
+}
+
+/// Sleep / lock / quit close + optional flush (Tauri `close_for` path).
+pub fn close_for(app: Entity<AppState>, reason: CloseReason, cx: &mut App) {
+    let should_flush = app.update(cx, |state, cx| state.close_for(reason, cx));
+    app.read(cx).refresh_tray();
+    if should_flush {
+        spawn_flush(app, cx);
+    }
+}
+
+/// Beat tick from the 2 s loop.
+pub fn beat_tick(app: Entity<AppState>, cx: &mut App) {
+    let (alert, closed) = app.update(cx, |state, cx| state.beat(cx));
+    if let Some(name) = alert {
+        shell::notify::notify_long_run(&name);
+    }
+    app.read(cx).refresh_tray();
+    if closed {
+        spawn_flush(app, cx);
+    }
+}
+
+/// Lock-edge probe from the 2 s loop.
+pub fn on_lock_edge(app: Entity<AppState>, locked: bool, cx: &mut App) {
+    let should_flush = app.update(cx, |state, cx| state.on_lock_edge(locked, cx));
+    if should_flush {
+        app.read(cx).refresh_tray();
+        spawn_flush(app, cx);
+    }
+}
+
+/// Projects TTL refresh (15 m).
+pub fn maybe_refresh_projects(app: Entity<AppState>, cx: &mut App) {
+    if app.read(cx).projects_ttl_due() {
+        spawn_refresh_projects(app, cx);
+    }
+}
+
+/// Settings / Mac-checks: request notification permission on a worker.
+pub fn spawn_request_notifications(app: Entity<AppState>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let granted = cx
+            .background_executor()
+            .spawn(async { shell::notify::request_permission() })
+            .await;
+        let _ = cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.notifications_on = granted;
+                if granted {
+                    state.set_flash("Notifications autorisées.");
+                } else {
+                    state.set_flash("Notifications refusées ou indisponibles.");
+                }
+                cx.notify();
+            });
+        });
+    })
+    .detach();
+}
+
+/// Probe existing authorization at launch (no prompt).
+pub fn spawn_probe_notifications(app: Entity<AppState>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let granted = cx
+            .background_executor()
+            .spawn(async { shell::notify::authorization_granted() })
+            .await;
+        let _ = cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.notifications_on = granted;
+                cx.notify();
+            });
+        });
+    })
+    .detach();
 }
 
 /// Draft + write-only token — same shape as Tauri `SettingsInput`.
@@ -730,6 +908,7 @@ pub fn primary_action(app: Entity<AppState>, cx: &mut App) {
     }
 
     let should_flush = app.update(cx, |state, cx| state.toggle_timer(cx));
+    app.read(cx).refresh_tray();
     if should_flush {
         spawn_flush(app, cx);
     }

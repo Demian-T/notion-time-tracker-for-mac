@@ -4,6 +4,7 @@
 //! GPUI `App` from the AppKit action — Cap's nested-run-loop rule.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::App;
 use objc2::rc::Retained;
@@ -24,6 +25,8 @@ thread_local! {
     static STATUS_ITEM: RefCell<Option<Retained<NSStatusItem>>> = const { RefCell::new(None) };
     static TARGET: RefCell<Option<Retained<TrayTarget>>> = const { RefCell::new(None) };
 }
+
+static TRAY_RUNNING: AtomicBool = AtomicBool::new(false);
 
 define_class!(
     // SAFETY: NSObject subclass with no ivars; MainThreadOnly matches AppKit.
@@ -84,6 +87,38 @@ pub fn install(_cx: &mut App) -> Option<std::sync::mpsc::Receiver<TrayEvent>> {
     STATUS_ITEM.with(|cell| *cell.borrow_mut() = Some(status_item));
     TARGET.with(|cell| *cell.borrow_mut() = Some(target));
     Some(rx)
+}
+
+/// Update templated icon, title clock, and tooltip (main thread).
+pub fn update(running: bool, title: Option<&str>, tip: &str) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    STATUS_ITEM.with(|cell| {
+        let item = cell.borrow();
+        let Some(item) = item.as_ref() else {
+            return;
+        };
+        let Some(button) = item.button(mtm) else {
+            return;
+        };
+
+        if TRAY_RUNNING.swap(running, Ordering::Relaxed) != running {
+            let bytes: &[u8] = if running {
+                include_bytes!("../../resources/tray-run.png")
+            } else {
+                include_bytes!("../../resources/tray-idle.png")
+            };
+            if let Some(image) = template_image(bytes) {
+                button.setImage(Some(&image));
+            }
+        }
+
+        button.setTitle(&NSString::from_str(title.unwrap_or("")));
+        unsafe {
+            let _: () = msg_send![&*button, setToolTip: &*NSString::from_str(tip)];
+        }
+    });
 }
 
 fn template_image(png: &[u8]) -> Option<Retained<NSImage>> {

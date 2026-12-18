@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::actions::{CloseSettings, DismissPanel, ShowSettings};
 use crate::app_state::AppState;
-use crate::shell::{place_under_tray, primary_work_area, ScreenRect};
+use crate::shell::{self, place_under_tray, primary_work_area, ScreenRect};
 use crate::ui::timer::{OpenSettingsRequest, TimerView};
 use crate::ui::SettingsShell;
 
@@ -204,7 +204,8 @@ impl Render for PanelRoot {
             .size_full()
             .p_4()
             .rounded(px(CORNER))
-            .bg(gpui::rgba(0x1c1c_1eaa))
+            // Light tint over Liquid Glass / Popover material (not opaque chrome).
+            .bg(gpui::rgba(0x1c1c_1e66))
             .text_color(gpui::rgb(0xf5f5f7))
             .font_family(".SystemUIFont")
             .text_size(px(13.))
@@ -270,7 +271,8 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Blurred,
+        // Transparent so shell::material can own Liquid Glass / Popover (not Blurred-only).
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
 
@@ -305,6 +307,10 @@ pub fn show_panel(app: &Entity<AppState>, cx: &mut App) {
                 cx.update_global(|shell: &mut ShellWindows, _| {
                     shell.panel = Some(handle);
                     shell.opening = false;
+                });
+                let _ = handle.update(cx, |_panel, window, _cx| {
+                    let kind = shell::material::apply_panel_material(window);
+                    eprintln!("panel material: {kind:?}");
                 });
                 app_for_task.update(cx, |state, _| state.mark_shown());
             });

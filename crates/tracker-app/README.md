@@ -19,18 +19,20 @@ Requires:
 Both shells share Keychain (`Notion Time Tracker` / `notion-integration`) and
 `~/Library/Application Support/com.github.demiant.notiontimetracker/state.json`.
 
-**Do not run GPUI and Tauri at the same time.** Two writers race on `state.json.tmp`,
-⌥⇧M only registers in one process, and you get two trays. Phase 1 GPUI is
-**load-only** for `state.json` (no gap close / save on launch); Tauri remains the
-writer until cutover.
+**Do not run GPUI and Tauri at the same time.** Launch refuses if `notion-time-tracker`
+or another `tracker-app` is already running (one-process fence). Phase 1+ GPUI is
+**load-only** for `state.json` on open (no gap close / save on launch).
 
-## Phase 1 scaffold
+## Platform services
 
-- `Application` + Cap-style tray / PopUp panel (from Phase 0)
-- Global actions + menus (`TogglePanel`, `DismissPanel`, `ShowSettings`, `Quit`, `PasteField`)
-- `AppState` Entity: **load** shared `state.json` (no launch save); Keychain names unchanged
-- Empty Réglages shell (settings-parity ports the form later)
-- Same Application Support path as Tauri: `com.github.demiant.notiontimetracker/state.json`
+- Keychain SecretStore (same service/account)
+- ⌥⇧M via `global-hotkey` → toggle timer (Tauri parity)
+- 2 s beat loop: sleep/lock close, beat, projects TTL (15 m), offline flush
+- Quit closes open task at last beat
+- User notifications (long-run 3 h + Autoriser)
+- Tray title clock + idle/run icons + tooltip
+- Panel placement clamped to `NSScreen.visibleFrame` (work_area)
+- Liquid Glass / Popover material (not Blurred-only)
 
 ## CI note
 

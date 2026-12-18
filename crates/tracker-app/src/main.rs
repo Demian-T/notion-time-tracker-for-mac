@@ -1,4 +1,4 @@
-//! Notion Time Tracker — GPUI shell (Phase 3 settings parity).
+//! Notion Time Tracker — GPUI shell (platform services).
 //!
 //! Build/run (macOS, Rust beta+):
 //!   cargo +beta run -p tracker-app --features gpui
@@ -38,10 +38,11 @@ fn main() {
 
 #[cfg(all(target_os = "macos", feature = "gpui"))]
 mod mac {
-    use std::time::Duration;
+    use std::time::{Duration, Instant, SystemTime};
 
     use gpui::{App, Entity, KeyBinding};
     use gpui_platform::application;
+    use tracker_core::{wall_jumped, CloseReason};
 
     use crate::actions::{
         CloseSettings, DismissPanel, FlushQueue, OpenNotion, PasteField, Quit, SelectProject1,
@@ -54,6 +55,11 @@ mod mac {
     use crate::ui::{self, ShellWindows};
 
     pub fn run() {
+        if let Some(reason) = shell::fence::conflicting_peer() {
+            eprintln!("tracker-app: refuse de démarrer — {reason}");
+            std::process::exit(1);
+        }
+
         application().run(move |cx| {
             cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
             cx.set_menus(menus::app_menus());
@@ -185,23 +191,40 @@ mod mac {
                     app.update(cx, |state, cx| state.choose_project_at(8, cx));
                 });
             }
-            cx.on_action(|_: &Quit, cx| {
-                cx.quit();
-            });
+            {
+                let app = app.clone();
+                cx.on_action(move |_: &Quit, cx| {
+                    app_state::close_for(app.clone(), CloseReason::Quit, cx);
+                    cx.quit();
+                });
+            }
+
+            // Quit / terminate → close open task at last beat (Tauri ExitRequested parity).
+            {
+                let app = app.clone();
+                let _quit = cx.on_app_quit(move |cx| {
+                    app_state::close_for(app.clone(), CloseReason::Quit, cx);
+                    async {}
+                });
+                // Keep subscription for process lifetime.
+                std::mem::forget(_quit);
+            }
 
             let tray_rx = shell::tray::install(cx);
             let hotkey_rx = shell::hotkey::install();
             app.update(cx, |state, _| {
                 state.hotkey_on = hotkey_rx.is_some();
             });
+            app.read(cx).refresh_tray();
+            app_state::spawn_probe_notifications(app.clone(), cx);
 
             {
                 let path = crate::paths::state_path();
                 let configured = app.read(cx).configured();
                 let flash = app.read(cx).flash.clone();
                 eprintln!(
-                    "tracker-app ready — state={} configured={} flash={:?} (timer parity)\n\
-                     dual-run: do not run the Tauri app at the same time (shared state.json + ⌥⇧M).",
+                    "tracker-app ready — state={} configured={} flash={:?} (platform services)\n\
+                     dual-run: load-only launch; one-process fence; do not run Tauri alongside.",
                     path.display(),
                     configured,
                     flash
@@ -218,6 +241,7 @@ mod mac {
 
             spawn_tray_loop(tray_rx, app.clone(), cx);
             spawn_hotkey_loop(hotkey_rx, app.clone(), cx);
+            spawn_beat_loop(app.clone(), cx);
         });
     }
 
@@ -253,10 +277,24 @@ mod mac {
         let Some(rx) = hotkey_rx else {
             return;
         };
+        // Tauri parity: ⌥⇧M toggles the timer, then opens the panel only when needed.
         cx.spawn(async move |cx| loop {
             match rx.try_recv() {
                 Ok(HotkeyEvent::Toggle) => {
-                    cx.update(|cx| ui::toggle_panel(None, &app, cx));
+                    cx.update(|cx| {
+                        let should_flush = app.update(cx, |state, cx| state.toggle_timer(cx));
+                        app.read(cx).refresh_tray();
+                        if should_flush {
+                            app_state::spawn_flush(app.clone(), cx);
+                        }
+                        if app.read(cx).needs_panel() {
+                            if cx.global::<ShellWindows>().panel.is_none()
+                                && !cx.global::<ShellWindows>().opening
+                            {
+                                ui::show_panel(&app, cx);
+                            }
+                        }
+                    });
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     cx.background_executor()
@@ -267,5 +305,41 @@ mod mac {
             }
         })
         .detach();
+    }
+
+    fn spawn_beat_loop(app: Entity<AppState>, cx: &mut App) {
+        cx.spawn(async move |cx| {
+            let mut prev_wall = SystemTime::now();
+            let mut prev_mono = Instant::now();
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let wall = millis(prev_wall.elapsed().unwrap_or_default());
+                let mono = millis(prev_mono.elapsed());
+                prev_wall = SystemTime::now();
+                prev_mono = Instant::now();
+
+                let jumped = wall_jumped(0, 0, wall, mono);
+                let locked = shell::power::screen_locked();
+                let _ = cx.update(|cx| {
+                    if jumped {
+                        app_state::close_for(app.clone(), CloseReason::Sleep, cx);
+                        return;
+                    }
+                    app_state::on_lock_edge(app.clone(), locked, cx);
+                    app_state::beat_tick(app.clone(), cx);
+                    app_state::maybe_refresh_projects(app.clone(), cx);
+                    let _ = app.update(cx, |state, cx| {
+                        if state.tick_flash() {
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn millis(duration: Duration) -> i64 {
+        i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
     }
 }

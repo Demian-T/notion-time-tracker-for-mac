@@ -23,6 +23,11 @@ gpui = [
   "dep:objc2",
   "dep:objc2-app-kit",
   "dep:objc2-foundation",
+  "dep:objc2-user-notifications",
+  "dep:block2",
+  "dep:notify-rust",
+  "dep:window-vibrancy",
+  "dep:raw-window-handle",
 ]
 # Alias kept for the Phase 0 CI job / docs.
 gpui-spike = ["gpui"]
@@ -51,10 +56,22 @@ objc2-app-kit = { version = "0.3", optional = true, features = [
   "NSApplication",
   "NSWindow",
   "NSRunningApplication",
+  "NSGlassEffectView",
+  "NSVisualEffectView",
 ] }
 objc2-foundation = { version = "0.3", optional = true, features = [
   "NSData",
   "NSString",
   "NSGeometry",
   "NSThread",
+  "NSError",
 ] }
+objc2-user-notifications = { version = "0.3", optional = true, features = [
+  "UNUserNotificationCenter",
+  "UNNotificationSettings",
+  "block2",
+] }
+block2 = { version = "0.6", optional = true }
+notify-rust = { version = "4", optional = true }
+window-vibrancy = { version = "0.8", optional = true }
+raw-window-handle = { version = "0.6", optional = true }

@@ -467,11 +467,7 @@ impl SettingsShell {
     }
 
     fn request_notifications(&mut self, cx: &mut Context<Self>) {
-        // Real OS permission lands in platform-services.
-        self.app.update(cx, |state, cx| {
-            state.set_flash("Autorisation des notifications : à brancher avec platform-services.");
-            cx.notify();
-        });
+        crate::app_state::spawn_request_notifications(self.app.clone(), cx);
     }
 
     fn wizard_continue(&mut self, cx: &mut Context<Self>) {

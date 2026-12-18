@@ -1,7 +1,10 @@
-//! Cap-style tray, hotkey, and geometry (Phase 0 → product shell).
+//! Cap-style tray, hotkey, geometry, power, notifications, material.
 
+pub mod fence;
 pub mod geometry;
 pub mod hotkey;
+pub mod material;
+pub mod notify;
 pub mod power;
 pub mod tray;
 

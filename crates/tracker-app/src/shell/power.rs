@@ -1,8 +1,7 @@
 //! Screen-lock probe (CoreGraphics). Same contract as Tauri `power::screen_locked`.
-//! Wired in platform-services (2 s beat loop); kept here so the FFI lives in tracker-app.
+//! Wired into the 2 s beat loop for lock-edge close.
 
 #[cfg(target_os = "macos")]
-#[allow(dead_code)]
 pub fn screen_locked() -> bool {
     use std::ffi::{c_char, c_void, CString};
     type CFTypeRef = *const c_void;

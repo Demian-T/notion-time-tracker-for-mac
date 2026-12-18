@@ -34,6 +34,19 @@ or another `tracker-app` is already running (one-process fence). Phase 1+ GPUI i
 - Panel placement clamped to `NSScreen.visibleFrame` (work_area)
 - Liquid Glass / Popover material (not Blurred-only)
 
+## Packaging
+
+```bash
+./scripts/macos/bundle-app.sh          # arm64-first .app + ad-hoc sign
+./scripts/macos/make-dmg.sh            # Applications symlink + Lisez-moi DMG
+# UNIVERSAL=1 ./scripts/macos/bundle-app.sh   # optional lipo arm64+x86_64
+```
+
+See `scripts/macos/README.md`. Same bundle id / Keychain / `state.json` as Tauri.
+Notarization stub: `scripts/macos/notarize.sh` (fail-closed until Apple secrets exist).
+
 ## CI note
 
-Default builds omit `gpui`, so Ubuntu/stable Tauri CI stays unchanged. macOS CI adds a smoke build with `--features gpui` on beta.
+- **Linux (`check`):** workspace + `tracker-core` tests + `scan-secrets.py` (no Metal).
+- **macos-15 Tauri:** universal DMG (dual-run until cutover).
+- **macos-15 `gpui-app`:** beta + Metal/`runtime_shaders` → GPUI `.app` + arm64-first DMG artifact.

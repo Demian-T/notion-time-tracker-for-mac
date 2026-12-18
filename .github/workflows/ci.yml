@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Linux: tracker-core (+ workspace stubs). No Metal / GPUI.
   check:
     runs-on: ubuntu-latest
     steps:
@@ -23,8 +24,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: tracker-core only (no Metal)
+        run: cargo test -p tracker-core
       - run: python3 scripts/scan-secrets.py
 
+  # Tauri dual-run path — keep until cutover.
   macos:
     needs: check
     # macos-14 was retired (Nov 2026); jobs cancel with
@@ -61,7 +65,8 @@ jobs:
           name: Notion-Time-Tracker
           path: Notion Time Tracker.dmg
 
-  # GPUI shell — isolated from the Tauri path. gpui 0.3 needs Rust beta+.
+  # GPUI shell — .app + arm64-first DMG on macos-15 (Metal / runtime_shaders).
+  # gpui 0.3 needs Rust beta+. Universal: UNIVERSAL=1 locally (documented).
   gpui-app:
     needs: check
     runs-on: macos-15
@@ -72,5 +77,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@beta
         with:
           targets: aarch64-apple-darwin
-      - name: Smoke-build tracker-app
-        run: cargo build -p tracker-app --bin tracker-app --features gpui
+      - name: Bundle GPUI .app (ad-hoc sign)
+        run: |
+          chmod +x scripts/macos/bundle-app.sh scripts/macos/make-dmg.sh
+          ./scripts/macos/bundle-app.sh
+      - name: Make GPUI DMG
+        run: ./scripts/macos/make-dmg.sh
+      - name: Verify codesign
+        run: |
+          codesign --verify --deep --verbose=2 "dist/macos/Notion Time Tracker.app"
+          test -f "dist/macos/Notion Time Tracker GPUI.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notion-Time-Tracker-GPUI
+          path: dist/macos/Notion Time Tracker GPUI.dmg

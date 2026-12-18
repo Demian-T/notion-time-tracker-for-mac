@@ -60,3 +60,17 @@ jobs:
         with:
           name: Notion-Time-Tracker
           path: Notion Time Tracker.dmg
+
+  # Phase 0 GPUI spike — isolated from the Tauri path. gpui 0.3 needs Rust beta+.
+  gpui-spike:
+    needs: check
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@beta
+        with:
+          targets: aarch64-apple-darwin
+      - name: Smoke-build tracker-app-spike
+        run: cargo build -p tracker-app --bin tracker-app-spike --features gpui-spike

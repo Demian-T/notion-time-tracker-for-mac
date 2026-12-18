@@ -1,0 +1,51 @@
+[package]
+name = "tracker-app"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "GPUI Phase 0 spike — Cap-style tray + PopUp panel (macOS)"
+
+[[bin]]
+name = "tracker-app-spike"
+path = "src/main.rs"
+
+[features]
+default = []
+# Real GPUI spike. Requires Rust beta/nightly (gpui 0.3) and Metal (or runtime_shaders).
+#   cargo +beta run -p tracker-app --bin tracker-app-spike --features gpui-spike
+gpui-spike = [
+  "dep:gpui",
+  "dep:gpui_platform",
+  "dep:global-hotkey",
+  "dep:keyring",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-foundation",
+]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = { version = "0.3.0", optional = true }
+# runtime_shaders: compile Metal at launch so CLT-only Macs (no `xcrun metal`) can build.
+gpui_platform = { version = "0.3.0", optional = true, features = ["runtime_shaders"] }
+global-hotkey = { version = "0.11", optional = true }
+keyring = { version = "3", optional = true, features = ["apple-native"] }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", optional = true, features = [
+  "NSStatusBar",
+  "NSStatusItem",
+  "NSImage",
+  "NSButton",
+  "NSControl",
+  "NSView",
+  "NSScreen",
+  "NSApplication",
+  "NSWindow",
+  "NSRunningApplication",
+] }
+objc2-foundation = { version = "0.3", optional = true, features = [
+  "NSData",
+  "NSString",
+  "NSGeometry",
+  "NSThread",
+] }

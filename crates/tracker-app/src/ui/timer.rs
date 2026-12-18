@@ -196,11 +196,7 @@ impl Render for TimerView {
                     .opacity(if running { 0.55 } else { 1.0 })
                     .cursor_pointer()
                     .child(who_label)
-                    .child(
-                        div()
-                            .text_color(gpui::rgb(0xa1a1a6))
-                            .child("▾"),
-                    )
+                    .child(div().text_color(gpui::rgb(0xa1a1a6)).child("▾"))
                     .on_click(cx.listener(|this, _e, _w, cx| this.toggle_who_menu(cx))),
             );
             if self.who_menu_open && !running {
@@ -259,11 +255,7 @@ impl Render for TimerView {
                 })
                 .cursor_pointer()
                 .child(div().flex_1().child(project_label))
-                .child(
-                    div()
-                        .text_color(gpui::rgb(0xa1a1a6))
-                        .child("▾"),
-                )
+                .child(div().text_color(gpui::rgb(0xa1a1a6)).child("▾"))
                 .on_click(cx.listener(|this, _e, _w, cx| this.toggle_projects(cx))),
         );
         if self.projects_open && !running && !projects.is_empty() {
